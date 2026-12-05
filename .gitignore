@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+
+# Xcode per-user settings and build output
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+
+# Release artifacts (attach these to a GitHub Release instead)
+dist/
+*.dmg
+
+# Personal publishing notes
+PUBLISHING.md
