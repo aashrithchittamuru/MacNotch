@@ -16,6 +16,9 @@ struct MacNotchApp: App {
             EmptyView()
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { appDelegate.checkForUpdates() }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { appDelegate.showSettings() }
                     .keyboardShortcut(",", modifiers: .command)
@@ -45,6 +48,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // disappears when the Mac locks, unlocks or switches Spaces.
         LockScreenSpace.shared.adopt(window)
 
+        // Updates from GitHub releases: a banner when one is found, and one after updating.
+        let updater = Updater.shared
+        updater.onUpdateFound = { [weak manager] release in
+            manager?.showTransient(.update(version: release.version.description, installed: false), duration: 5)
+        }
+        if updater.noteLaunch() != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak manager] in
+                manager?.showTransient(.update(version: AppVersion.current.description, installed: true), duration: 4)
+            }
+        }
+        updater.start()
+        NotificationCenter.default.addObserver(forName: .macNotchShowUpdates, object: nil, queue: .main) { [weak self] note in
+            self?.showSettings(page: note.object as? SettingsPage ?? .updates)
+        }
+
         // Opened by the user (Dock, Finder, Launchpad): show the settings. Started at
         // login: stay quietly in the notch.
         if !Self.launchedAsLoginItem && !UserDefaults.standard.bool(forKey: "MacNotchQuietLaunch") {
@@ -58,8 +76,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    func showSettings() {
+    func showSettings(page: SettingsPage? = nil) {
+        if let page { SettingsNavigation.shared.page = page }
         settingsWindow?.show()
+    }
+
+    func checkForUpdates() {
+        showSettings(page: .updates)
+        Task { await Updater.shared.check(userInitiated: true) }
     }
 
     private static var launchedAsLoginItem: Bool {

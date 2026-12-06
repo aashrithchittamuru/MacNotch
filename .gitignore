@@ -13,3 +13,6 @@ dist/
 
 # Personal publishing notes
 PUBLISHING.md
+
+# Local build scripts (kept out of the repository)
+scripts/

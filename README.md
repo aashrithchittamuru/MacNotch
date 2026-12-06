@@ -27,6 +27,7 @@
 | **Volume and brightness** | Shown in the island in place of the macOS pop-ups. |
 | **Lock screen** | The island stays on the lock screen, and the lock springs open when you unlock. |
 | **Voice assistant** | Hold the microphone (F5) key and speak. It opens apps and Settings pages, turns Wi‑Fi, Bluetooth and Dark Mode on or off, sets timers and reminders, controls music, runs Shortcuts and answers questions. Everything runs on your Mac with Apple Intelligence. |
+| **Automatic updates** | MacNotch checks GitHub for new versions once a day, shows a banner in the notch when one is out, and installs it in place with one click. Your settings and permissions carry over. |
 | **Settings** | Animation speed and bounce, every feature on or off, hover delay, the low-battery level and more. Click MacNotch in the Dock to open them. |
 
 <p align="center">
@@ -46,11 +47,19 @@
 
 ## Installation
 
-1. Download **MacNotch-1.1.dmg** from the [latest release](../../releases/latest).
+1. Download **MacNotch-&lt;version&gt;.dmg** from the [latest release](../../releases/latest).
 2. Open it and drag **MacNotch** onto the **Applications** folder.
 3. Open MacNotch. macOS blocks it the first time, because the app isn't notarized by Apple (that needs a paid developer account). Click **Done**, then go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
    > Or run this in Terminal: `xattr -dr com.apple.quarantine /Applications/MacNotch.app`
 4. Allow the permissions it asks for (see below). For the volume, brightness and mic keys to work, MacNotch needs **Accessibility**.
+
+## Updates
+
+From version 1.2 on, MacNotch updates itself. When a new version comes out, a banner appears in the notch. Click it, or open **Settings › Updates**, and choose **Install and Relaunch**. MacNotch downloads the new version from this repository's releases, checks it, swaps it in and reopens. You don't need to download the disk image again, and macOS keeps MacNotch's permissions.
+
+- **Check Now** in Settings › Updates looks right away. The **MacNotch › Check for Updates…** menu item does the same.
+- Turn off **Check for updates automatically** if you'd rather check yourself.
+- Coming from 1.0 or 1.1? Install 1.2 from the disk image once. Updates are automatic after that.
 
 ## Settings
 
@@ -67,6 +76,7 @@ Click **MacNotch in the Dock**, or open it again from Applications, to open its 
 - **Volume & Brightness:** how long the banner stays up. Turn one off and macOS shows its usual pop-up for it again.
 - **Lock Screen** and **Voice Assistant** switches. With the assistant off, the mic key goes back to macOS.
 - **Permissions:** what's been allowed, with buttons that open the right System Settings page.
+- **Updates:** the installed version, Check Now, automatic checks on or off, and the release notes of a new version.
 
 ## Permissions
 
@@ -81,6 +91,7 @@ Click **MacNotch in the Dock**, or open it again from Applications, to open its 
 
 - Speech recognition and the assistant's answers run on your Mac. Nothing is sent to a server.
 - MacNotch only goes online to look up the song that's playing with Apple: album artwork from the public iTunes Search API, and the album's Apple Music page to see if it's Lossless or Dolby Atmos. Web searches you ask the assistant for open in your browser.
+- Once a day MacNotch asks GitHub for its latest release, to see if there's an update. You can turn this off in Settings › Updates. Nothing about you or your Mac is sent.
 - No analytics and no tracking.
 
 ## Building from source
@@ -95,17 +106,15 @@ open MacNotch.xcodeproj
 
 The project signs with a self-signed certificate called **MacNotch Local Signing**. Either create one in Keychain Access (**Certificate Assistant › Create a Certificate…**, type **Code Signing**), or set Signing to **Sign to Run Locally** in Xcode. With a certificate that stays the same, macOS keeps the Accessibility permission between builds.
 
-To build the installer disk image:
+## Publishing an update
 
-```bash
-./scripts/make-dmg.sh
-```
+Existing copies of MacNotch find new versions on their own. To release one:
 
-This writes `dist/MacNotch-<version>.dmg` with its background and layout. The first run asks to let Terminal control Finder; that's what saves the window layout. The app icon is drawn by code:
+1. Raise the version (**MARKETING_VERSION**, and **CURRENT_PROJECT_VERSION** by one) in the project's build settings.
+2. Build the Release app (**Product › Archive**, then **Distribute App › Custom › Copy App**) and put it in a disk image named `MacNotch-<version>.dmg`.
+3. On GitHub, draft a new release with the tag `v<version>` (for example `v1.3`), paste the notes and attach the disk image. The notes appear in the app's Updates page.
 
-```bash
-swift scripts/make-icon.swift MacNotch/Assets.xcassets/AppIcon.appiconset
-```
+The updater only installs a disk image attached to a release of this repository, containing MacNotch with that exact version and signed with the **same certificate** as the copy that's running. Always build releases with the same signing certificate. If it changes, existing copies refuse the update and people have to install the new version by hand once.
 
 ## Known limitations
 

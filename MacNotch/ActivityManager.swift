@@ -11,6 +11,8 @@ enum Activity: Equatable {
     case music(title: String, artist: String, artwork: Data?)
     case chargedComplete
     case lowBattery(percent: Int)
+    /// A new version is out (`installed: false`) or was just installed.
+    case update(version: String, installed: Bool)
     /// `unlocked` flips to true for the short "lock opens" animation after unlocking.
     case screenLocked(unlocked: Bool)
     case volume(level: Float, muted: Bool)
@@ -18,7 +20,7 @@ enum Activity: Equatable {
     /// The island's Siri replacement (state lives in `ActivityManager.assistant`).
     case assistant
 
-    enum Kind { case charging, music, chargedComplete, lowBattery, screenLocked, volume, brightness, assistant }
+    enum Kind { case charging, music, chargedComplete, lowBattery, update, screenLocked, volume, brightness, assistant }
 
     var kind: Kind {
         switch self {
@@ -26,6 +28,7 @@ enum Activity: Equatable {
         case .music: return .music
         case .chargedComplete: return .chargedComplete
         case .lowBattery: return .lowBattery
+        case .update: return .update
         case .screenLocked: return .screenLocked
         case .volume: return .volume
         case .brightness: return .brightness
@@ -1191,6 +1194,22 @@ final class ActivityManager: ObservableObject {
         ) { [weak self] note in
             guard let self, let command = note.object as? String else { return }
             self.islandLog.notice("Debug command: \(command, privacy: .public)")
+            if command.hasPrefix("settings:") {
+                // "settings:<page>:<png path>": open Settings on a page and save a picture of it.
+                let parts = command.split(separator: ":", maxSplits: 2).map(String.init)
+                guard parts.count == 3, let page = SettingsPage(rawValue: parts[1]) else { return }
+                NotificationCenter.default.post(name: .macNotchShowUpdates, object: page)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    guard let view = NSApp.windows.first(where: { !($0 is NSPanel) && $0.isVisible && $0.frame.width >= 600 })?.contentView,
+                          let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                        self.islandLog.notice("Settings snapshot: no window"); return
+                    }
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    let ok = (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[2]))) != nil
+                    self.islandLog.notice("Settings snapshot \(ok ? "written" : "failed", privacy: .public)")
+                }
+                return
+            }
             if command.hasPrefix("snapshot:") {
                 // Render the island window to a PNG so its layout can be checked.
                 let path = String(command.dropFirst("snapshot:".count))
@@ -1214,6 +1233,10 @@ final class ActivityManager: ObservableObject {
             case "panel-close": withAnimation(Motion.spring(0.36, 0.86)) { self.musicPanelOpen = false }
             case "lock": self.screenLocked()
             case "unlock": self.screenUnlocked()
+            case "update-check": Task { await Updater.shared.check(userInitiated: false) }
+            case "update-install": if case .available(let r) = Updater.shared.state { Updater.shared.install(r) }
+            case "update": self.showTransient(.update(version: "9.9", installed: false), duration: 4)
+            case "updated": self.showTransient(.update(version: AppVersion.current.description, installed: true), duration: 4)
             case "plug": self.showTransient(.charging(isAC: true, percent: self.lastPercent), duration: self.chargingDuration)
             case "volume": self.showTransient(.volume(level: self.systemVolume, muted: self.systemMuted), duration: self.hudDuration)
             case "brightness": self.showTransient(.brightness(level: DisplayBrightness.get() ?? 0.5), duration: self.hudDuration)

@@ -62,6 +62,10 @@ struct NotchContentView: View {
             LowBatteryView(isOut: isOut, isHovered: isHovered, percent: percent,
                            initialWidth: initialWidth, initialHeight: initialHeight, onHoverChange: hoverChanged)
 
+        case .update(let version, let installed):
+            UpdateBannerView(isOut: isOut, isHovered: isHovered, version: version, installed: installed,
+                             initialWidth: initialWidth, initialHeight: initialHeight, onHoverChange: hoverChanged)
+
         case .music(let title, let artist, _):
             MusicView(isOut: isOut, isHovered: isHovered, isExpanded: activityManager.musicExpanded,
                       title: title, artist: artist,
@@ -229,6 +233,56 @@ struct LowBatteryView: View {
             .contentShape(CustomNotchShape())
             .onHover(perform: onHoverChange)
     }
+}
+
+// MARK: - UpdateBannerView
+/// "Update Available · 1.3" (click to open Updates in Settings), or "Updated · 1.2".
+struct UpdateBannerView: View {
+    let isOut: Bool
+    let isHovered: Bool
+    let version: String
+    let installed: Bool
+    let initialWidth: CGFloat
+    let initialHeight: CGFloat
+    let onHoverChange: (Bool) -> Void
+
+    private var currentWidth: CGFloat {
+        (isOut ? initialWidth + 150 : initialWidth) + (isHovered ? 10 : 0)
+    }
+
+    var body: some View {
+        CustomNotchShape()
+            .fill(Color.black)
+            .frame(width: currentWidth, height: initialHeight)
+            .overlay(
+                HStack {
+                    Text(installed ? "Updated" : "Update Available")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white)
+                        .padding(.leading, 12)
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Text(version)
+                            .font(.system(size: 10))
+                        Image(systemName: installed ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+                            .font(.system(size: 14))
+                    }
+                    .foregroundColor(installed ? .green : Color(red: 0.35, green: 0.65, blue: 1.0))
+                    .padding(.trailing, 12)
+                }
+                .tucked(isOut)
+            )
+            .contentShape(CustomNotchShape())
+            .onHover(perform: onHoverChange)
+            .onTapGesture {
+                NotificationCenter.default.post(name: .macNotchShowUpdates, object: nil)
+            }
+    }
+}
+
+extension Notification.Name {
+    /// Opens Settings on the Updates page.
+    static let macNotchShowUpdates = Notification.Name("MacNotchShowUpdates")
 }
 
 // MARK: - AssistantView

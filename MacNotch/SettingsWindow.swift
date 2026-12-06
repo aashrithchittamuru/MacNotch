@@ -55,8 +55,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
 // MARK: - Root view
 
-private enum Page: String, CaseIterable, Identifiable {
-    case general, animations, music, battery, controls, lock, assistant, permissions, about
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case general, animations, music, battery, controls, lock, assistant, permissions, updates, about
     var id: String { rawValue }
 
     var title: String {
@@ -69,6 +69,7 @@ private enum Page: String, CaseIterable, Identifiable {
         case .lock: return "Lock Screen"
         case .assistant: return "Voice Assistant"
         case .permissions: return "Permissions"
+        case .updates: return "Updates"
         case .about: return "About"
         }
     }
@@ -83,6 +84,7 @@ private enum Page: String, CaseIterable, Identifiable {
         case .lock: return "lock.fill"
         case .assistant: return "waveform"
         case .permissions: return "hand.raised.fill"
+        case .updates: return "arrow.down.circle.fill"
         case .about: return "info.circle.fill"
         }
     }
@@ -97,17 +99,27 @@ private enum Page: String, CaseIterable, Identifiable {
         case .lock: return .indigo
         case .assistant: return .orange
         case .permissions: return .teal
+        case .updates: return .cyan
         case .about: return .secondary
         }
     }
 }
 
+/// Which page Settings shows, so other parts of the app can open a specific one.
+final class SettingsNavigation: ObservableObject {
+    static let shared = SettingsNavigation()
+    @Published var page: SettingsPage = .general
+}
+
 struct SettingsView: View {
-    @State private var page: Page = .general
+    @ObservedObject private var navigation = SettingsNavigation.shared
+
+    private var page: SettingsPage { navigation.page }
 
     var body: some View {
         NavigationSplitView {
-            List(Page.allCases, selection: $page) { page in
+            List(SettingsPage.allCases, selection: Binding(get: { navigation.page },
+                                                           set: { if let p = $0 { navigation.page = p } })) { page in
                 Label {
                     Text(page.title)
                 } icon: {
@@ -131,6 +143,7 @@ struct SettingsView: View {
                 case .lock: LockPage()
                 case .assistant: AssistantPage()
                 case .permissions: PermissionsPage()
+                case .updates: UpdatesPage()
                 case .about: AboutPage()
                 }
             }
@@ -454,6 +467,113 @@ private struct PermissionRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+private struct UpdatesPage: View {
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("MacNotch \(AppVersion.current.description)").font(.headline)
+                        statusLine
+                    }
+                    Spacer()
+                    Button("Check Now") { Task { await updater.check(userInitiated: true) } }
+                        .disabled(isBusy)
+                }
+                .padding(.vertical, 4)
+                Toggle("Check for updates automatically", isOn: $updater.automaticChecks)
+            } footer: {
+                Text("MacNotch looks for new versions on GitHub once a day. Updates install in place and keep your settings and permissions.")
+            }
+
+            switch updater.state {
+            case .available(let release):
+                Section("\(release.title) is available") {
+                    if !release.notes.isEmpty {
+                        ScrollView {
+                            Text(Self.formatted(release.notes))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxHeight: 200)
+                    }
+                    HStack {
+                        Button("Release Notes") { NSWorkspace.shared.open(release.pageURL) }
+                        Button("Skip This Version") { updater.skip(release) }
+                        Spacer()
+                        Button("Install and Relaunch") { updater.install(release) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            case .downloading(let fraction):
+                Section {
+                    ProgressView(value: fraction) { Text("Downloading…") }
+                }
+            case .installing:
+                Section {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Installing. MacNotch will reopen in a moment.")
+                    }
+                }
+            case .failed(let message):
+                Section {
+                    Text(message).foregroundStyle(.red)
+                    Button("Open the Releases Page") {
+                        NSWorkspace.shared.open(URL(string: "https://github.com/\(Updater.repository)/releases/latest")!)
+                    }
+                }
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    private var isBusy: Bool {
+        switch updater.state {
+        case .checking, .downloading, .installing: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder private var statusLine: some View {
+        switch updater.state {
+        case .checking:
+            Text("Checking for updates…").foregroundStyle(.secondary)
+        case .upToDate:
+            Text("You're up to date.").foregroundStyle(.secondary)
+        case .available(let release):
+            Text("Version \(release.version.description) is available.").foregroundStyle(.blue)
+        default:
+            if let date = updater.lastChecked {
+                Text("Last checked \(date.formatted(.relative(presentation: .named))).").foregroundStyle(.secondary)
+            } else {
+                Text("Not checked yet.").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Release notes are Markdown; show them formatted (headings become bold lines).
+    static func formatted(_ markdown: String) -> AttributedString {
+        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line -> String in
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("#") { return "**" + trimmed.drop(while: { $0 == "#" || $0 == " " }) + "**" }
+                if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                    let indent = line.prefix(while: { $0 == " " })
+                    return indent + "• " + trimmed.dropFirst(2)
+                }
+                return String(line)
+            }
+            .joined(separator: "\n")
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: lines, options: options)) ?? AttributedString(markdown)
     }
 }
 

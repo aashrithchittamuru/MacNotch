@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2
+
+### New
+- **Automatic updates.** MacNotch checks this repository's GitHub releases once a day.
+  - When a new version is out, a banner appears in the notch. Click it to see what's new.
+  - **Install and Relaunch** downloads the new version, checks it, swaps it in and reopens. Settings and permissions carry over.
+  - The update is only installed if it's MacNotch, the version the release says, and signed with the same certificate as the copy you have.
+  - Can't replace itself (for example when run from the disk image)? MacNotch opens the downloaded disk image instead.
+- **Settings › Updates.** The installed version, Check Now, automatic checks on or off, Skip This Version, and the release notes.
+- **MacNotch › Check for Updates…** in the menu.
+- **An "Updated" banner** in the notch after an update.
+- Settings now know which version you're upgrading from, so later versions can carry your settings forward when something changes.
+
 ## 1.1
 
 ### New
