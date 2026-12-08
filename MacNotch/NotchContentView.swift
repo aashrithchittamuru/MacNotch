@@ -22,6 +22,9 @@ struct NotchContentView: View {
     @EnvironmentObject private var activityManager: ActivityManager
     @State private var isHovered = false
 
+    /// Space between the island and the bubble beside it.
+    static let bubbleGap: CGFloat = 6
+
     var body: some View {
         ZStack {
             if let activity = activityManager.currentActivity {
@@ -30,6 +33,17 @@ struct NotchContentView: View {
                 idleContent
             }
         }
+        // The second activity hangs just right of the island.
+        // Being an overlay of the island's own frame, they ride along as it grows,
+        // shrinks and swaps content.
+        .overlay(alignment: .topTrailing) {
+            TrailingAccessories(height: initialHeight)
+                .alignmentGuide(.trailing) { d in d[.leading] - Self.bubbleGap }
+        }
+        // With a bubble beside it, the island and the bubble are centred on the notch
+        // together, not the island alone.
+        .offset(x: activityManager.bubbleVisible ? -Self.bubbleRoom(initialHeight) / 2 : 0)
+        .animation(ActivityManager.islandSpring, value: activityManager.bubbleVisible)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -50,9 +64,16 @@ struct NotchContentView: View {
             .onHover(perform: hoverChanged)
     }
 
+    /// Room the bubble takes on the right (the gap plus the circle).
+    static func bubbleRoom(_ height: CGFloat) -> CGFloat { bubbleGap + CompanionBubble.width(height) }
+
     @ViewBuilder
     private func contentForActivity(_ activity: Activity) -> some View {
         let isOut = activityManager.isOut
+        // With the bubble beside it the group shifts left by half the bubble's room
+        // to stay centred, so the island grows by that room: all of it on the left,
+        // and the right wing keeps its full width outside the notch.
+        let initialWidth = self.initialWidth + (activityManager.bubbleVisible ? Self.bubbleRoom(initialHeight) : 0)
         switch activity {
         case .charging(let isAC, let percent):
             ChargingView(isOut: isOut, isHovered: isHovered, isAC: isAC, percent: percent,
@@ -93,6 +114,14 @@ struct NotchContentView: View {
             LevelHUDView(isOut: isOut, icon: level < 0.5 ? "sun.min.fill" : "sun.max.fill",
                          level: level,
                          initialWidth: initialWidth, initialHeight: initialHeight, onHoverChange: hoverChanged)
+
+        case .live(let item):
+            LiveActivityView(isOut: isOut, isHovered: isHovered, item: item,
+                             initialWidth: initialWidth, initialHeight: initialHeight, onHoverChange: hoverChanged)
+
+        case .device(let event):
+            DeviceEventView(isOut: isOut, event: event,
+                            initialWidth: initialWidth, initialHeight: initialHeight, onHoverChange: hoverChanged)
         }
     }
 
@@ -123,7 +152,7 @@ struct ChargingView: View {
     let onHoverChange: (Bool) -> Void
 
     private var currentWidth: CGFloat {
-        (isOut ? initialWidth + 140 : initialWidth) + (isHovered ? 10 : 0)
+        (isOut ? initialWidth + 180 : initialWidth) + (isHovered ? 10 : 0)
     }
 
     var body: some View {
@@ -137,11 +166,10 @@ struct ChargingView: View {
                         .foregroundColor(.white)
                         .padding(.leading, 12)
                     Spacer()
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Text("\(percent)%")
-                            .font(.system(size: 10))
-                        Image(systemName: isAC ? "battery.100.bolt" : "battery.100")
-                            .font(.system(size: 15))
+                            .font(.system(size: 10).monospacedDigit())
+                        BatteryGlyph(percent: percent, charging: isAC, color: isAC ? .green : .white)
                     }
                     .foregroundColor(isAC ? .green : .white)
                     .padding(.trailing, 12)
@@ -205,7 +233,7 @@ struct LowBatteryView: View {
     let onHoverChange: (Bool) -> Void
 
     private var currentWidth: CGFloat {
-        (isOut ? initialWidth + 140 : initialWidth) + (isHovered ? 10 : 0)
+        (isOut ? initialWidth + 180 : initialWidth) + (isHovered ? 10 : 0)
     }
 
     var body: some View {
@@ -490,13 +518,25 @@ struct MusicView: View {
 
     private var panelOpen: Bool { manager.musicPanelOpen }
 
+    // Open panel: the artwork grows big from its place beside the notch, and the bars
+    // beside the notch grow a little.
+    static let bigArtwork: CGFloat = 62
+    static let bigArtworkTop: CGFloat = 10
+    static let bigBars = CGSize(width: 28, height: 23)
+
+    /// The title row beside the big artwork, under the notch.
+    private var titleRowTop: CGFloat { initialHeight + 2 }
+    private var titleRowHeight: CGFloat { max(38, Self.bigArtworkTop + Self.bigArtwork - titleRowTop) }
+    /// Open panel: the bars sit at the right end of the title row, a little above its middle.
+    private var bigBarsTop: CGFloat { titleRowTop + (titleRowHeight - Self.bigBars.height) / 2 - 6 }
+
     /// Most output devices shown at once; more scroll.
     static let maxOutputRows = 4
 
     /// `outputRows` > 0: the panel is listing that many output devices.
     static func panelSize(initialWidth: CGFloat, initialHeight: CGFloat, outputRows: Int = 0) -> CGSize {
-        let listHeight = outputRows > 0 ? initialHeight + 68 + CGFloat(min(outputRows, maxOutputRows)) * 27 : 0
-        return CGSize(width: max(initialWidth + 210, 400), height: max(initialHeight + 128, listHeight))
+        let listHeight = outputRows > 0 ? initialHeight + 104 + CGFloat(min(outputRows, maxOutputRows)) * 27 : 0
+        return CGSize(width: max(initialWidth + 210, 400), height: max(initialHeight + 136, listHeight))
     }
 
     private var size: CGSize {
@@ -517,16 +557,29 @@ struct MusicView: View {
             .overlay(alignment: .top) {
                 ZStack(alignment: .top) {
                     // Artwork + bars hug the outer edges beside the notch in every state.
+                    // In the open panel the artwork grows big, down past the notch.
                     HStack {
-                        ArtworkView(image: manager.artworkImage, size: panelOpen ? 22 : 20)
+                        ArtworkView(image: manager.artworkImage, size: panelOpen ? Self.bigArtwork : 20)
+                            .shadow(color: (manager.artworkColors.first ?? .clear).opacity(panelOpen ? 0.45 : 0),
+                                    radius: 12, y: 3)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.leading, panelOpen ? 20 : 11)
+                    .padding(.top, panelOpen ? Self.bigArtworkTop : (initialHeight - 20) / 2)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                    HStack {
                         Spacer(minLength: 0)
                         NowPlayingBars(colors: manager.artworkColors, isPlaying: manager.isPlaying,
                                        bpm: manager.bpm, position: manager.position(at:),
-                                       audio: manager.audioLevels)
-                            .frame(width: 22, height: 16)
+                                       audio: manager.audioLevels,
+                                       barWidth: panelOpen ? 4 : 3, barHeight: panelOpen ? Self.bigBars.height : 16,
+                                       spacing: panelOpen ? 3.5 : 2.5)
+                            .frame(width: panelOpen ? Self.bigBars.width : 22, height: panelOpen ? Self.bigBars.height : 16)
                     }
-                    .padding(.horizontal, panelOpen ? 16 : 11)
-                    .frame(height: initialHeight)
+                    .padding(.trailing, panelOpen ? 20 : 11)
+                    .padding(.top, panelOpen ? bigBarsTop : (initialHeight - 16) / 2)
+                    .frame(maxWidth: .infinity, alignment: .topTrailing)
 
                     if panelOpen {
                         panel
@@ -535,10 +588,9 @@ struct MusicView: View {
                                 // Gone almost at once on close, before the island shrinks past it.
                                 removal: .opacity.animation(Motion.easeOut(0.08))))
                     } else if isExpanded {
-                        Text(artist.isEmpty ? title : "\(title) · \(artist)")
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .lineLimit(1)
+                        MarqueeText(text: artist.isEmpty ? title : "\(title) · \(artist)",
+                                    font: .system(size: 11, weight: .medium),
+                                    color: .white.opacity(0.9), alignment: .center)
                             .padding(.horizontal, 14)
                             .padding(.top, initialHeight + 3)
                             .transition(.opacity)
@@ -553,8 +605,10 @@ struct MusicView: View {
                 onHoverChange(hovered)
                 hovered ? scheduleOpen() : scheduleClose()
             }
+            .onLongPressGesture(minimumDuration: 0.35) { openPanel() }
+            // A click on any empty part of the open panel opens the player.
             .onTapGesture {
-                if !panelOpen { openPanel() }
+                if !panelOpen { openPanel() } else if !manager.showingOutputs { manager.openPlayer() }
             }
     }
 
@@ -563,38 +617,54 @@ struct MusicView: View {
     private var panel: some View {
         let tint = manager.artworkColors.first ?? .white
         return VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                    HStack(spacing: 6) {
-                        Text(artist)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.6))
-                        if let badge = manager.qualityBadge {
-                            QualityBadge(text: badge)
+            // Beside the big artwork (drawn above, from beside the notch), under the notch.
+            HStack(alignment: .center, spacing: 12) {
+                Color.clear.frame(width: Self.bigArtwork, height: 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    MarqueeText(text: title, font: .system(size: 15, weight: .semibold), color: .white)
+                    // The badge sits right after the artist; a long artist scrolls.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            Text(artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                                .lineLimit(1).fixedSize()
+                            if let badge = manager.qualityBadge { QualityBadge(text: badge).fixedSize() }
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 6) {
+                            MarqueeText(text: artist, font: .system(size: 12), color: .white.opacity(0.6))
+                            if let badge = manager.qualityBadge { QualityBadge(text: badge).fixedSize() }
                         }
                     }
                 }
-                .lineLimit(1)
                 Spacer(minLength: 8)
-                AirPlayButton(tint: tint)
+                Color.clear.frame(width: Self.bigBars.width, height: 1)   // the bars, drawn above
             }
+            .frame(height: titleRowHeight)
 
             if manager.showingOutputs {
-                OutputList(tint: tint)
-                    .padding(.top, 8)
-                    .transition(.opacity.combined(with: .offset(y: 6)))
+                VStack(spacing: 0) {
+                    OutputList(tint: tint)
+                        .padding(.top, 8)
+                    // AirPlay stays in its corner, to close the list again.
+                    AirPlayButton(tint: tint)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, 6)
+                }
+                .transition(.opacity.combined(with: .offset(y: 6)))
             } else {
                 VStack(spacing: 0) {
                     MusicTimeline(tint: tint)
-                        .padding(.top, 10)
+                        .padding(.top, 14)
 
+                    // Shuffle and repeat on the left, AirPlay on the right; play stays centred.
                     HStack(spacing: 0) {
-                        ControlButton(systemName: "shuffle", size: 12,
-                                      color: manager.shuffleOn ? tint : .white.opacity(0.45)) { manager.toggleShuffle() }
-                        Spacer()
+                        HStack(spacing: 18) {
+                            ControlButton(systemName: "shuffle", size: 12,
+                                          color: manager.shuffleOn ? tint : .white.opacity(0.45)) { manager.toggleShuffle() }
+                            ControlButton(systemName: manager.repeatMode == .one ? "repeat.1" : "repeat", size: 12,
+                                          color: manager.repeatMode == .off ? .white.opacity(0.45) : tint) { manager.cycleRepeat() }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         HStack(spacing: 26) {
                             ControlButton(systemName: "backward.fill", size: 15) { manager.previousTrack() }
                             ControlButton(systemName: manager.isPlaying ? "pause.fill" : "play.fill", size: 21) {
@@ -602,9 +672,8 @@ struct MusicView: View {
                             }
                             ControlButton(systemName: "forward.fill", size: 15) { manager.nextTrack() }
                         }
-                        Spacer()
-                        ControlButton(systemName: manager.repeatMode == .one ? "repeat.1" : "repeat", size: 12,
-                                      color: manager.repeatMode == .off ? .white.opacity(0.45) : tint) { manager.cycleRepeat() }
+                        AirPlayButton(tint: tint)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .padding(.top, 6)
                 }
@@ -613,7 +682,7 @@ struct MusicView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, 20)
-        .padding(.top, initialHeight + 8)
+        .padding(.top, initialHeight + 2)
         .padding(.bottom, 18)
     }
 
@@ -935,18 +1004,21 @@ struct NowPlayingBars: View {
     let bpm: Int
     let position: (Date) -> Double
     @ObservedObject var audio: AudioLevelMonitor
+    var barWidth: CGFloat = 3
+    var barHeight: CGFloat = 16
+    var spacing: CGFloat = 2.5
 
     private let order = [1, 0, 2, 3]   // low-mid, bass, mid, high
 
     var body: some View {
         // Live audio drives redraws itself; the timeline only runs for the fallback.
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying || audio.hasSignal)) { context in
-            HStack(alignment: .center, spacing: 2.5) {
+            HStack(alignment: .center, spacing: spacing) {
                 ForEach(0..<4, id: \.self) { i in
                     Capsule()
                         .fill(LinearGradient(colors: [colors.first ?? .white, colors.last ?? .white],
                                              startPoint: .bottom, endPoint: .top))
-                        .frame(width: 3, height: 16)
+                        .frame(width: barWidth, height: barHeight)
                         .scaleEffect(x: 1, y: (3 + level(i, context.date) * 13) / 16)
                 }
             }
@@ -999,5 +1071,586 @@ struct CustomNotchShape: Shape {
         p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
         p.closeSubpath()
         return p
+    }
+}
+
+// MARK: - Battery glyph
+/// A battery that fills up to the charge as the banner opens.
+struct BatteryGlyph: View {
+    let percent: Int
+    let charging: Bool
+    let color: Color
+    @State private var shown: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                    .stroke(color.opacity(0.45), lineWidth: 1)
+                    .frame(width: 24, height: 12)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(color)
+                    .frame(width: max(2, 20 * shown), height: 8)
+                    .padding(.leading, 2)
+                if charging {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 8, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 1)
+                        .frame(width: 24)
+                        .scaleEffect(shown > 0 ? 1 : 0.3)
+                }
+            }
+            RoundedRectangle(cornerRadius: 1)
+                .fill(color.opacity(0.45))
+                .frame(width: 1.5, height: 4)
+        }
+        .onAppear {
+            shown = 0
+            withAnimation(.easeOut(duration: 0.9 * Motion.factor).delay(0.2 * Motion.factor)) {
+                shown = CGFloat(min(100, max(0, percent))) / 100
+            }
+        }
+        .onChange(of: percent) { _, p in withAnimation(Motion.ease(0.3)) { shown = CGFloat(p) / 100 } }
+    }
+}
+
+// MARK: - Second activity
+/// What hangs to the right of the island: the second activity's bubble.
+struct TrailingAccessories: View {
+    let height: CGFloat
+    @EnvironmentObject private var manager: ActivityManager
+
+    private var showsBubble: Bool { manager.bubbleVisible }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if showsBubble, let companion = manager.companion {
+                CompanionBubble(activity: companion, height: height)
+                    .id(companion.key)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.2, anchor: .leading).combined(with: .opacity),
+                        removal: .scale(scale: 0.2, anchor: .leading).combined(with: .opacity)))
+            }
+        }
+        .frame(height: height, alignment: .top)
+        .animation(ActivityManager.islandSpring, value: showsBubble)
+    }
+}
+
+/// The small "minimal" view of the second activity. Tap it (or swipe sideways on the
+/// island) to put it in front.
+struct CompanionBubble: View {
+    /// A small black circle, a little shorter than the island.
+    static func width(_ height: CGFloat) -> CGFloat { (height - 6).rounded() }
+
+    let activity: Activity
+    let height: CGFloat
+    @EnvironmentObject private var manager: ActivityManager
+    @State private var hovering = false
+
+    var body: some View {
+        let diameter = Self.width(height)
+        return Circle()
+            .fill(Color.black)
+            .frame(width: diameter, height: diameter)
+            .overlay { content.frame(width: diameter * 0.66, height: diameter * 0.66) }
+            .scaleEffect(hovering ? 1.08 : 1)
+            .animation(Motion.spring(0.25, 0.7), value: hovering)
+            .frame(height: height)          // centred on the island's line
+            .contentShape(Circle())
+            .onHover { hovering = $0 }
+            .onTapGesture { manager.promote(activity) }
+            .help(helpText)
+    }
+
+    private var helpText: String {
+        switch activity {
+        case .music(let title, _, _): return title
+        case .live(let item): return item.title
+        default: return ""
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch activity {
+        case .music:
+            ArtworkView(image: manager.artworkImage, size: Self.width(height) * 0.66)
+                .clipShape(Circle())
+        case .live(let item):
+            MinimalLiveIcon(item: item)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+/// A live activity at its smallest: an icon, or a ring for anything with progress.
+struct MinimalLiveIcon: View {
+    let item: LiveItem
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            ZStack {
+                if let fraction = fraction(at: context.date) {
+                    Circle().stroke(item.tint.opacity(0.25), lineWidth: 2.5)
+                    Circle().trim(from: 0, to: fraction)
+                        .stroke(item.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 1), value: fraction)
+                    Image(systemName: item.icon)
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(item.tint)
+                } else if let icon = item.appIcon, item.style == .call || item.style == .recording {
+                    Image(nsImage: icon).resizable().scaledToFit()
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle().fill(item.tint).frame(width: 7, height: 7)
+                                .overlay(Circle().stroke(Color.black, lineWidth: 1.5))
+                        }
+                } else {
+                    Image(systemName: item.icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(item.tint)
+                        .symbolEffect(.pulse, isActive: item.style == .recording)
+                }
+            }
+        }
+    }
+
+    /// Remaining share of a countdown, or the progress of an outside activity.
+    private func fraction(at date: Date) -> CGFloat? {
+        if let progress = item.progress { return CGFloat(progress) }
+        if let ends = item.ends {
+            let total = ends.timeIntervalSince(item.started)
+            guard total > 0 else { return 0 }
+            return CGFloat(max(0, min(1, ends.timeIntervalSince(item.clockDate(date)) / total)))
+        }
+        return nil
+    }
+}
+
+// MARK: - Live activity
+// compact  – icon on the left wing, time / status on the right
+// expanded – hover (or long-press, swipe down): title, details, progress, buttons
+struct LiveActivityView: View {
+    let isOut: Bool
+    let isHovered: Bool
+    let item: LiveItem
+    let initialWidth: CGFloat
+    let initialHeight: CGFloat
+    let onHoverChange: (Bool) -> Void
+
+    @EnvironmentObject private var manager: ActivityManager
+    @State private var openWork: DispatchWorkItem?
+    /// Ticks now and then, so the island widens when a clock passes an hour.
+    @State private var now = Date()
+    private static let tick = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+
+    private var expanded: Bool { manager.liveExpanded }
+    private var hasBar: Bool { item.progress != nil || item.ends != nil }
+
+    private var size: CGSize {
+        if !isOut { return CGSize(width: initialWidth, height: initialHeight) }
+        if expanded {
+            return CGSize(width: max(initialWidth + 190, 380), height: initialHeight + (hasBar ? 100 : 96))
+        }
+        return CGSize(width: initialWidth + (isHovered ? 130 : 120) + (showsHours ? 56 : 0), height: initialHeight)
+    }
+
+    /// An hour or more on the clock ("2:49:13", with the pause sign): the right wing needs more room.
+    private var showsHours: Bool { showsHours(at: now) }
+
+    private func showsHours(at now: Date) -> Bool {
+        switch item.style {
+        case .timer:
+            if let paused = item.paused { return paused >= 3600 }
+            return (item.ends.map { $0.timeIntervalSince(now) } ?? 0) >= 3600 - 1
+        case .stopwatch, .call, .recording:
+            return item.clockDate(now).timeIntervalSince(item.started) >= 3600 - 10
+        case .custom:
+            return false
+        }
+    }
+
+    var body: some View {
+        CustomNotchShape()
+            .fill(Color.black)
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    HStack(spacing: 6) {
+                        leadingIcon(size: 18)
+                        Spacer(minLength: 0)
+                        LiveTrailing(item: item, large: false)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: initialHeight)
+                    .opacity(expanded ? 0 : 1)
+
+                    if expanded {
+                        expandedContent
+                            .transition(.asymmetric(
+                                insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top)),
+                                removal: .opacity.animation(Motion.easeOut(0.08))))
+                    }
+                }
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .clipShape(CustomNotchShape())
+                .tucked(isOut)
+            }
+            .contentShape(CustomNotchShape())
+            .onHover { hovered in
+                onHoverChange(hovered)
+                hovered ? scheduleExpand() : scheduleCollapse()
+            }
+            .onLongPressGesture(minimumDuration: 0.35) { manager.expand() }
+            .onTapGesture { manager.openLive(item) }
+            .onReceive(Self.tick) { date in
+                if showsHours != showsHours(at: date) {
+                    withAnimation(ActivityManager.islandSpring) { now = date }
+                }
+            }
+            .animation(ActivityManager.islandSpring, value: expanded)
+    }
+
+    @ViewBuilder private func leadingIcon(size: CGFloat) -> some View {
+        if let icon = item.appIcon {
+            Image(nsImage: icon).resizable().scaledToFit().frame(width: size + 2, height: size + 2)
+        } else {
+            Image(systemName: item.icon)
+                .symbolRenderingMode(.palette)
+                .font(.system(size: size * 0.72, weight: .semibold))
+                .foregroundStyle(item.tint, item.tint, item.tint)
+                .frame(width: size, height: size)
+        }
+    }
+
+    private var expandedContent: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                ZStack {
+                    if item.appIcon == nil {
+                        Circle().fill(item.tint.opacity(0.18))
+                    }
+                    leadingIcon(size: item.appIcon == nil ? 20 : 30)
+                }
+                .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    MarqueeText(text: item.title, font: .system(size: 13, weight: .semibold), color: .white)
+                    if !item.subtitle.isEmpty {
+                        MarqueeText(text: item.subtitle, font: .system(size: 11), color: .white.opacity(0.6))
+                    }
+                }
+                Spacer(minLength: 6)
+                LiveTrailing(item: item, large: true)
+            }
+            HStack(spacing: 10) {
+                if hasBar {
+                    LiveProgressBar(item: item)
+                } else {
+                    Spacer()
+                }
+                buttons
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, initialHeight + 6)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        HStack(spacing: 4) {
+            switch item.style {
+            case .call, .recording:
+                if let muted = manager.inputMuted {
+                    ControlButton(systemName: muted ? "mic.slash.fill" : "mic.fill", size: 12,
+                                  color: muted ? .orange : .white) { manager.toggleInputMute() }
+                        .help(muted ? "Unmute the microphone" : "Mute the microphone")
+                }
+            case .timer:
+                pauseButton
+                if !fromClock {
+                    ControlButton(systemName: "xmark", size: 12, color: .white.opacity(0.8)) { manager.finishLive(item) }
+                        .help("Cancel the timer")
+                }
+            case .stopwatch:
+                ControlButton(systemName: "flag.fill", size: 12,
+                              color: item.paused == nil ? .white : .white.opacity(0.3)) {
+                    if item.paused == nil { manager.lapLive(item) }
+                }
+                .help("Lap")
+                pauseButton
+                if !fromClock {
+                    ControlButton(systemName: "stop.fill", size: 13, color: .white.opacity(0.8)) { manager.finishLive(item) }
+                        .help("Stop")
+                }
+            case .custom:
+                ControlButton(systemName: "xmark", size: 12, color: .white.opacity(0.8)) { manager.finishLive(item) }
+                    .help("Dismiss")
+            }
+        }
+    }
+
+    private var fromClock: Bool { item.bundleID == "com.apple.clock" }
+
+    private var pauseButton: some View {
+        ControlButton(systemName: item.paused == nil ? "pause.fill" : "play.fill", size: 14, color: item.tint) {
+            manager.togglePauseLive(item)
+        }
+        .help(item.paused == nil ? "Pause" : "Resume")
+    }
+
+    private func scheduleExpand() {
+        guard !expanded else { return }
+        openWork?.cancel()
+        let work = DispatchWorkItem { manager.expand() }
+        openWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + AppSettings.shared.hoverDelay + 0.15, execute: work)
+    }
+
+    private func scheduleCollapse() {
+        openWork?.cancel()
+        guard expanded else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard manager.liveExpanded, !manager.pointerInside else { return }
+            withAnimation(Motion.spring(0.36, 0.86)) { manager.liveExpanded = false }
+        }
+    }
+}
+
+/// The time or status on the right: a countdown, a running clock, or the app's text.
+struct LiveTrailing: View {
+    let item: LiveItem
+    let large: Bool
+
+    var body: some View {
+        Group {
+            switch item.style {
+            case .stopwatch where large:
+                // The large view counts like Clock: minutes, seconds and hundredths.
+                if let paused = item.paused {
+                    Text(Self.stopwatchText(paused)).opacity(0.75)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                        Text(Self.stopwatchText(context.date.timeIntervalSince(item.started)))
+                    }
+                }
+            case .timer, .stopwatch where item.paused != nil:
+                if let paused = item.paused {
+                    HStack(spacing: 4) {
+                        if !large {
+                            Image(systemName: "pause.fill").font(.system(size: 8, weight: .bold))
+                        }
+                        Text(LiveItem.clockText(paused))
+                    }
+                    .opacity(0.75)
+                } else {
+                    countdown
+                }
+            case .stopwatch, .call:
+                Text(item.started, style: .timer)
+            case .recording:
+                HStack(spacing: 4) {
+                    if !large {
+                        Circle().fill(item.tint).frame(width: 6, height: 6)
+                            .symbolEffect(.pulse)
+                    }
+                    Text(item.started, style: .timer)
+                }
+            case .custom:
+                if let trailing = item.trailing {
+                    Text(trailing)
+                } else if item.ends != nil {
+                    countdown
+                } else if let progress = item.progress {
+                    if large {
+                        Text("\(Int((progress * 100).rounded()))%")
+                    } else {
+                        MinimalLiveIcon(item: item).frame(width: 16, height: 16)
+                    }
+                }
+            }
+        }
+        .font(.system(size: large ? 22 : 12, weight: .semibold).monospacedDigit())
+        .foregroundStyle(item.tint)
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    /// "00:16.86", or "1:02:03.45" past an hour.
+    static func stopwatchText(_ seconds: TimeInterval) -> String {
+        let hundredths = max(0, Int((seconds * 100).rounded(.down)))
+        let h = hundredths / 360_000, m = (hundredths / 6000) % 60, s = (hundredths / 100) % 60, c = hundredths % 100
+        return h > 0 ? String(format: "%d:%02d:%02d.%02d", h, m, s, c) : String(format: "%02d:%02d.%02d", m, s, c)
+    }
+
+    @ViewBuilder private var countdown: some View {
+        if let ends = item.ends, ends > Date() {
+            Text(timerInterval: Date()...ends, countsDown: true)
+        } else {
+            Text("0:00")
+        }
+    }
+}
+
+struct LiveProgressBar: View {
+    let item: LiveItem
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.18))
+                    Capsule().fill(item.tint)
+                        .frame(width: max(5, geo.size.width * fraction(at: context.date)))
+                        .animation(.linear(duration: 1), value: fraction(at: context.date))
+                }
+            }
+            .frame(height: 5)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Timers count down; everything else fills up.
+    private func fraction(at date: Date) -> CGFloat {
+        if let progress = item.progress { return CGFloat(progress) }
+        guard let ends = item.ends else { return 0 }
+        let total = ends.timeIntervalSince(item.started)
+        guard total > 0 else { return 1 }
+        let elapsed = item.clockDate(date).timeIntervalSince(item.started) / total
+        return CGFloat(item.style == .timer ? max(0, 1 - elapsed) : min(1, max(0, elapsed)))
+    }
+}
+
+// MARK: - Device banner
+// Headphones, a speaker or a display connected, or a file arrived by AirDrop:
+// the icon on the left wing, battery or status on the right, the name underneath.
+struct DeviceEventView: View {
+    let isOut: Bool
+    let event: DeviceEvent
+    let initialWidth: CGFloat
+    let initialHeight: CGFloat
+    let onHoverChange: (Bool) -> Void
+    @EnvironmentObject private var manager: ActivityManager
+
+    private var tint: Color {
+        event.kind == .airDrop ? Color(red: 0.35, green: 0.65, blue: 1.0) : .white
+    }
+
+    var body: some View {
+        CustomNotchShape()
+            .fill(Color.black)
+            .frame(width: isOut ? initialWidth + 130 : initialWidth,
+                   height: isOut ? initialHeight + 22 : initialHeight)
+            .overlay(alignment: .top) {
+                VStack(spacing: 2) {
+                    HStack {
+                        Image(systemName: event.icon)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(tint)
+                            .symbolEffect(.bounce, value: isOut)
+                            .frame(width: 24)
+                        Spacer()
+                        trailing
+                    }
+                    .padding(.horizontal, 13)
+                    .frame(height: initialHeight)
+                    MarqueeText(text: event.title, font: .system(size: 11, weight: .semibold),
+                                color: .white, alignment: .center)
+                        .padding(.horizontal, 18)
+                }
+                .tucked(isOut)
+            }
+            .contentShape(CustomNotchShape())
+            .onHover(perform: onHoverChange)
+            .onTapGesture { manager.openDevice(event) }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        let buds = event.batteries.filter { $0.label == "L" || $0.label == "R" }
+        let main = buds.isEmpty ? event.batteries.first : buds.min { $0.percent < $1.percent }
+        if let main {
+            HStack(spacing: 5) {
+                Text("\(main.percent)%")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                BatteryRing(percent: main.percent)
+            }
+            .foregroundStyle(main.percent <= 20 ? Color.red : Color.green)
+            .transition(.opacity)
+        } else {
+            Text(event.subtitle)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(tint.opacity(0.8))
+        }
+    }
+}
+
+struct BatteryRing: View {
+    let percent: Int
+    @State private var shown: CGFloat = 0
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.2), lineWidth: 2.5)
+            Circle().trim(from: 0, to: shown)
+                .stroke(style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 15, height: 15)
+        .onAppear { withAnimation(.easeOut(duration: 0.8 * Motion.factor)) { shown = CGFloat(percent) / 100 } }
+    }
+}
+
+// MARK: - Scrolling text
+/// One line of text that scrolls sideways, pausing at the start of each pass, when
+/// it's too long for its space. Short text just sits still.
+struct MarqueeText: View {
+    let text: String
+    var font: Font
+    var color: Color = .white
+    var alignment: Alignment = .leading
+    /// Points per second.
+    var speed: Double = 28
+    var pause: Double = 1.8
+    var gap: CGFloat = 32
+
+    @State private var textWidth: CGFloat = 0
+    @State private var start = Date()
+
+    private var label: some View {
+        Text(text).font(font).foregroundStyle(color).lineLimit(1).fixedSize()
+    }
+
+    var body: some View {
+        // The hidden copy gives the line its height; the real text draws on top.
+        Text(text).font(font).lineLimit(1).hidden()
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .overlay {
+                GeometryReader { geo in
+                    if textWidth > geo.size.width + 1 {
+                        TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                            HStack(spacing: gap) { label; label }
+                                .offset(x: offset(at: context.date))
+                                .frame(width: geo.size.width, alignment: .leading)
+                        }
+                        .mask(
+                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
+                                                   .init(color: .black, location: 0.94), .init(color: .clear, location: 1)],
+                                           startPoint: .leading, endPoint: .trailing))
+                    } else {
+                        label.frame(width: geo.size.width, height: geo.size.height, alignment: alignment)
+                    }
+                }
+            }
+            .background(label.hidden().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 })
+            .clipped()
+            .onChange(of: text) { start = Date() }
+            .accessibilityLabel(text)
+    }
+
+    private func offset(at date: Date) -> CGFloat {
+        let travel = Double(textWidth + gap)
+        let cycle = pause + travel / speed
+        let t = date.timeIntervalSince(start).truncatingRemainder(dividingBy: cycle)
+        return t < pause ? 0 : -CGFloat((t - pause) * speed)
     }
 }

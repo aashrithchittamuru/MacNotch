@@ -47,6 +47,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         NSApp.activate()
     }
 
+    var isVisible: Bool { window?.isVisible == true }
+
     func windowWillClose(_ notification: Notification) {
         // Back to a notch-only app.
         DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
@@ -56,7 +58,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 // MARK: - Root view
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, animations, music, battery, controls, lock, assistant, permissions, updates, about
+    case general, animations, music, live, battery, controls, lock, assistant, permissions, updates, about
     var id: String { rawValue }
 
     var title: String {
@@ -64,6 +66,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: return "General"
         case .animations: return "Animations"
         case .music: return "Now Playing"
+        case .live: return "Live Activities"
         case .battery: return "Battery"
         case .controls: return "Volume & Brightness"
         case .lock: return "Lock Screen"
@@ -79,6 +82,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: return "gearshape.fill"
         case .animations: return "wand.and.stars"
         case .music: return "music.note"
+        case .live: return "circle.grid.2x1.right.filled"
         case .battery: return "battery.75percent"
         case .controls: return "speaker.wave.2.fill"
         case .lock: return "lock.fill"
@@ -94,6 +98,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: return .gray
         case .animations: return .purple
         case .music: return .pink
+        case .live: return .orange
         case .battery: return .green
         case .controls: return .blue
         case .lock: return .indigo
@@ -138,6 +143,7 @@ struct SettingsView: View {
                 case .general: GeneralPage()
                 case .animations: AnimationsPage()
                 case .music: MusicPage()
+                case .live: LiveActivitiesPage()
                 case .battery: BatteryPage()
                 case .controls: ControlsPage()
                 case .lock: LockPage()
@@ -181,6 +187,8 @@ private struct GeneralPage: View {
                 Toggle("Brightness", isOn: $settings.showBrightness)
                 Toggle("Lock & unlock", isOn: $settings.showLockScreen)
                 Toggle("Voice assistant (hold the mic key)", isOn: $settings.assistantEnabled)
+                Toggle("Calls & recordings", isOn: $settings.showAppSessions)
+                Toggle("Headphones & displays", isOn: $settings.showDevices)
             }
 
             Section {
@@ -376,6 +384,62 @@ private struct LockPage: View {
     }
 }
 
+private struct LiveActivitiesPage: View {
+    @EnvironmentObject private var settings: AppSettings
+    @State private var copied = false
+
+    static let example = "open -g \"macnotch://activity?id=pizza&title=Pizza&subtitle=Out%20for%20delivery&icon=bicycle&color=orange&minutes=12\""
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show a second activity beside the island", isOn: $settings.showSecondActivity)
+            } footer: {
+                Text("When two things are going on, say charging while music plays, the newer one fills the island and the other waits in a small circle on its right that moves with it. Click the circle, or swipe sideways on the island with two fingers, to swap them. Swipe up to tuck a banner away, down to open the large view.")
+            }
+            Section("Apps") {
+                Toggle("Calls and recordings", isOn: $settings.showAppSessions)
+            }
+            Section {
+                Toggle("Timers and the stopwatch from the Clock app", isOn: $settings.showClock)
+            } header: {
+                Text("Timers")
+            } footer: {
+                Text("Timers and the stopwatch you start in Clock, with Siri or with MacNotch's voice assistant count down (or up) live in the island. Pause, resume and lap from the island's large view. A paused one leaves the island after 30 seconds.")
+            }
+            Section {
+                Toggle("AirPods, headphones and speakers connecting", isOn: $settings.showDevices)
+                Toggle("Displays, AirPlay and Sidecar", isOn: $settings.showDisplays)
+                Toggle("Files arriving by AirDrop", isOn: $settings.showAirDrop)
+            } header: {
+                Text("Devices")
+            } footer: {
+                Text("AirDrop needs access to your Downloads folder; macOS asks the first time.")
+            }
+            Section {
+                Toggle("Let other apps and scripts start live activities", isOn: $settings.allowExternalActivities)
+                if settings.allowExternalActivities {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(Self.example)
+                            .font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled)
+                            .foregroundStyle(.secondary)
+                        Button(copied ? "Copied" : "Copy Example") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(Self.example, forType: .string)
+                            copied = true
+                        }
+                    }
+                }
+            } header: {
+                Text("Developers")
+            } footer: {
+                Text("Open a macnotch://activity link (from Terminal, a script or the Shortcuts app) to show a delivery, a ride, a score or a build in the island. Send the same id again to update it, and macnotch://activity/end?id=… to finish it. The README lists every option.")
+            }
+        }
+    }
+}
+
 private struct AssistantPage: View {
     @EnvironmentObject private var settings: AppSettings
 
@@ -387,7 +451,7 @@ private struct AssistantPage: View {
                 Text("Turn this off to give the microphone key back to macOS (Siri or Dictation).")
             }
             Section("Try saying") {
-                ForEach(["Open Wi‑Fi settings", "Set a timer for 10 minutes", "Turn on Dark Mode",
+                ForEach(["Open Wi‑Fi settings", "Set a timer for 10 minutes", "Start the stopwatch", "Turn on Dark Mode",
                          "What's my battery?", "Remind me to call home at 6", "How many legs does a spider have?"],
                         id: \.self) { example in
                     Label(example, systemImage: "quote.bubble").foregroundStyle(.secondary)

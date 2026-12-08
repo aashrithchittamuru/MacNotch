@@ -62,6 +62,23 @@ final class AppSettings: ObservableObject {
     @Published var showLockScreen: Bool { didSet { store.set(showLockScreen, forKey: Key.showLockScreen) } }
     @Published var assistantEnabled: Bool { didSet { store.set(assistantEnabled, forKey: Key.assistantEnabled) } }
 
+    // MARK: Live activities
+    /// A second activity rides along as a bubble on the island's right.
+    @Published var showSecondActivity: Bool { didSet { store.set(showSecondActivity, forKey: Key.showSecondActivity) } }
+    /// Timers and the stopwatch from the Clock app (and Siri).
+    @Published var showClock: Bool { didSet { store.set(showClock, forKey: Key.showClock) } }
+    /// Calls and recordings: apps using the microphone.
+    @Published var showAppSessions: Bool { didSet { store.set(showAppSessions, forKey: Key.showAppSessions) } }
+    /// Orange (microphone) and green (camera) dots beside the island.
+    /// AirPods, Beats, Bluetooth speakers and AirPlay audio connecting.
+    @Published var showDevices: Bool { didSet { store.set(showDevices, forKey: Key.showDevices) } }
+    /// Monitors, AirPlay / Sidecar displays and mirroring.
+    @Published var showDisplays: Bool { didSet { store.set(showDisplays, forKey: Key.showDisplays) } }
+    /// Files arriving by AirDrop (needs access to Downloads).
+    @Published var showAirDrop: Bool { didSet { store.set(showAirDrop, forKey: Key.showAirDrop) } }
+    /// Other apps and scripts may start live activities (macnotch:// links).
+    @Published var allowExternalActivities: Bool { didSet { store.set(allowExternalActivities, forKey: Key.allowExternalActivities) } }
+
     private enum Key {
         static let animationSpeed = "animationSpeed", bouncy = "bouncy"
         static let showNowPlaying = "showNowPlaying", appleMusic = "appleMusic", spotify = "spotify"
@@ -71,6 +88,10 @@ final class AppSettings: ObservableObject {
         static let showLowBattery = "showLowBattery", lowBatteryThreshold = "lowBatteryThreshold"
         static let showVolume = "showVolume", showBrightness = "showBrightness", hudDuration = "hudDuration"
         static let showLockScreen = "showLockScreen", assistantEnabled = "assistantEnabled"
+        static let showSecondActivity = "showSecondActivity", showAppSessions = "showAppSessions"
+        static let showDevices = "showDevices", showDisplays = "showDisplays"
+        static let showAirDrop = "showAirDrop", allowExternalActivities = "allowExternalActivities"
+        static let showClock = "showClock"
     }
 
     static let defaults: [String: Any] = [
@@ -82,6 +103,9 @@ final class AppSettings: ObservableObject {
         Key.showLowBattery: true, Key.lowBatteryThreshold: 20,
         Key.showVolume: true, Key.showBrightness: true, Key.hudDuration: 1.6,
         Key.showLockScreen: true, Key.assistantEnabled: true,
+        Key.showSecondActivity: true, Key.showAppSessions: true,
+        Key.showDevices: true, Key.showDisplays: true, Key.showAirDrop: false, Key.allowExternalActivities: true,
+        Key.showClock: true,
     ]
 
     private init() {
@@ -104,6 +128,13 @@ final class AppSettings: ObservableObject {
         hudDuration = store.double(forKey: Key.hudDuration)
         showLockScreen = store.bool(forKey: Key.showLockScreen)
         assistantEnabled = store.bool(forKey: Key.assistantEnabled)
+        showSecondActivity = store.bool(forKey: Key.showSecondActivity)
+        showAppSessions = store.bool(forKey: Key.showAppSessions)
+        showDevices = store.bool(forKey: Key.showDevices)
+        showDisplays = store.bool(forKey: Key.showDisplays)
+        showAirDrop = store.bool(forKey: Key.showAirDrop)
+        allowExternalActivities = store.bool(forKey: Key.allowExternalActivities)
+        showClock = store.bool(forKey: Key.showClock)
     }
 
     func resetToDefaults() {
@@ -117,6 +148,10 @@ final class AppSettings: ObservableObject {
         showLowBattery = fresh.showLowBattery; lowBatteryThreshold = fresh.lowBatteryThreshold
         showVolume = fresh.showVolume; showBrightness = fresh.showBrightness; hudDuration = fresh.hudDuration
         showLockScreen = fresh.showLockScreen; assistantEnabled = fresh.assistantEnabled
+        showSecondActivity = fresh.showSecondActivity; showAppSessions = fresh.showAppSessions
+        showDevices = fresh.showDevices; showDisplays = fresh.showDisplays
+        showAirDrop = fresh.showAirDrop; allowExternalActivities = fresh.allowExternalActivities
+        showClock = fresh.showClock
     }
 }
 

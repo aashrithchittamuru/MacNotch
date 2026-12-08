@@ -8,11 +8,12 @@ import CoreWLAN
 import EventKit
 import FoundationModels
 import IOKit.ps
+import SwiftUI
 
 enum AssistantTools {
     static var all: [any Tool] {
         [MusicTool(), PlayTool(), SetLevelTool(), ToggleTool(), OpenAppTool(), QuitAppTool(),
-         OpenSettingsTool(), TimerTool(), ReminderTool(), InfoTool(), WebTool(), ShortcutTool(),
+         OpenSettingsTool(), TimerTool(), StopwatchTool(), ReminderTool(), InfoTool(), WebTool(), ShortcutTool(),
          SystemActionTool()]
     }
 }
@@ -154,20 +155,43 @@ enum AssistantBridge {
 
     // Timers
 
-    private static var timers: [(label: String, ends: Date, timer: Timer)] = []
+    private struct RunningTimer {
+        let id: String
+        let label: String
+        /// The whole length, for the ring.
+        let total: TimeInterval
+        /// Running: when it ends.
+        var ends: Date?
+        /// Paused: the time left.
+        var remaining: TimeInterval?
+        var timer: Timer?
+    }
+
+    private static var timers: [RunningTimer] = []
 
     static func setTimer(_ seconds: Int, _ label: String) -> String {
         if seconds <= 0 {
             let n = timers.count
-            timers.forEach { $0.timer.invalidate() }
+            for t in timers { t.timer?.invalidate(); manager?.endLive(t.id) }
             timers.removeAll()
             return n == 0 ? "There are no timers running." : "Cancelled \(n == 1 ? "the timer" : "\(n) timers")."
         }
         let name = label.isEmpty ? "Timer" : label.capitalized
-        let ends = Date().addingTimeInterval(TimeInterval(seconds))
-        let timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(seconds), repeats: false) { t in
+        let item = RunningTimer(id: "timer:" + UUID().uuidString, label: name, total: TimeInterval(seconds))
+        timers.append(item)
+        run(item.id, for: TimeInterval(seconds))
+        return "\(name) set for \(duration(seconds))."
+    }
+
+    /// Starts (or resumes) a timer's countdown and shows it in the island.
+    private static func run(_ id: String, for seconds: TimeInterval) {
+        guard let i = timers.firstIndex(where: { $0.id == id }) else { return }
+        let name = timers[i].label
+        let ends = Date().addingTimeInterval(seconds)
+        let timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
             MainActor.assumeIsolated {
-                timers.removeAll { $0.timer === t }
+                timers.removeAll { $0.id == id }
+                manager?.endLive(id)
                 for i in 0..<3 {
                     DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 1.2) { NSSound(named: "Glass")?.play() }
                 }
@@ -175,14 +199,110 @@ enum AssistantBridge {
             }
         }
         RunLoop.main.add(timer, forMode: .common)
-        timers.append((name, ends, timer))
-        return "\(name) set for \(duration(seconds))."
+        timers[i].timer = timer
+        timers[i].ends = ends
+        timers[i].remaining = nil
+        manager?.upsertLive(LiveItem(id: id, style: .timer, title: name, icon: "timer", tint: .orange,
+                                     started: ends.addingTimeInterval(-timers[i].total), ends: ends))
+    }
+
+    /// The pause / play button in the timer's large view.
+    static func toggleTimer(id: String) {
+        guard let i = timers.firstIndex(where: { $0.id == id }) else { return }
+        if let remaining = timers[i].remaining {
+            run(id, for: remaining)
+        } else if let ends = timers[i].ends {
+            let remaining = max(0, ends.timeIntervalSinceNow)
+            timers[i].timer?.invalidate()
+            timers[i].timer = nil
+            timers[i].ends = nil
+            timers[i].remaining = remaining
+            let anchor = Date(timeIntervalSinceReferenceDate: 0)
+            manager?.upsertLive(LiveItem(id: id, style: .timer, title: timers[i].label, icon: "timer", tint: .orange,
+                                         started: anchor, ends: anchor.addingTimeInterval(timers[i].total),
+                                         paused: remaining))
+        }
+    }
+
+    /// The ✕ in the timer's large view.
+    static func cancelTimer(id: String) {
+        timers.filter { $0.id == id }.forEach { $0.timer?.invalidate() }
+        timers.removeAll { $0.id == id }
+        manager?.endLive(id)
+    }
+
+    // Stopwatch
+
+    /// Running since (with `stopwatchOffset` from before a pause), or paused.
+    private static var stopwatchStart: Date?
+    private static var stopwatchOffset: TimeInterval = 0
+    private static var stopwatchOn = false
+    private static var stopwatchLaps = 0
+
+    private static var stopwatchElapsed: TimeInterval {
+        stopwatchOffset + (stopwatchStart.map { Date().timeIntervalSince($0) } ?? 0)
+    }
+
+    static func stopwatch(start: Bool) -> String {
+        if start {
+            if stopwatchStart != nil {
+                return "The stopwatch is already running (\(duration(Int(stopwatchElapsed))))."
+            }
+            if !stopwatchOn { stopwatchOffset = 0; stopwatchLaps = 0 }
+            stopwatchOn = true
+            stopwatchStart = Date()
+            showStopwatch()
+            return "Stopwatch started."
+        }
+        guard stopwatchOn else { return "The stopwatch isn't running." }
+        let total = stopwatchElapsed
+        stopwatchOn = false
+        stopwatchStart = nil
+        stopwatchOffset = 0
+        stopwatchLaps = 0
+        manager?.endLive("stopwatch")
+        return "Stopped the stopwatch at \(duration(Int(total)))."
+    }
+
+    /// The pause / play button in the stopwatch's large view.
+    static func toggleStopwatch() {
+        guard stopwatchOn else { return }
+        if stopwatchStart != nil {
+            stopwatchOffset = stopwatchElapsed
+            stopwatchStart = nil
+        } else {
+            stopwatchStart = Date()
+        }
+        showStopwatch()
+    }
+
+    /// The lap button: starts the next lap.
+    static func lapStopwatch() {
+        guard stopwatchOn, stopwatchStart != nil else { return }
+        stopwatchLaps += 1
+        showStopwatch()
+    }
+
+    private static func showStopwatch() {
+        let anchor = Date(timeIntervalSinceReferenceDate: 0)
+        var item = LiveItem(id: "stopwatch", style: .stopwatch, title: "Stopwatch", icon: "stopwatch", tint: .orange)
+        item.subtitle = stopwatchLaps > 0 ? "Lap \(stopwatchLaps + 1)" : ""
+        if let start = stopwatchStart {
+            item.started = start.addingTimeInterval(-stopwatchOffset)
+        } else {
+            item.started = anchor
+            item.paused = stopwatchOffset
+        }
+        manager?.upsertLive(item)
     }
 
     static func timersInfo() -> String {
         guard !timers.isEmpty else { return "No timers are running." }
-        return timers.map { "\($0.label): \(duration(Int($0.ends.timeIntervalSinceNow.rounded()))) left" }
-            .joined(separator: "; ")
+        return timers.map { t in
+            let left = t.remaining ?? t.ends.map { $0.timeIntervalSinceNow } ?? 0
+            return "\(t.label): \(duration(Int(left.rounded()))) left\(t.remaining != nil ? " (paused)" : "")"
+        }
+        .joined(separator: "; ")
     }
 
     private static func duration(_ seconds: Int) -> String {
@@ -524,6 +644,18 @@ nonisolated struct TimerTool: Tool {
     }
     @concurrent func call(arguments: Arguments) async throws -> String {
         await AssistantBridge.setTimer(arguments.seconds, arguments.label)
+    }
+}
+
+nonisolated struct StopwatchTool: Tool {
+    let name = "stopwatch"
+    let description = "Start or stop the stopwatch, which counts up in the notch."
+    @Generable nonisolated struct Arguments {
+        @Guide(description: "start or stop", .anyOf(["start", "stop"]))
+        var action: String
+    }
+    @concurrent func call(arguments: Arguments) async throws -> String {
+        await AssistantBridge.stopwatch(start: arguments.action.lowercased() != "stop")
     }
 }
 

@@ -41,6 +41,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         self.activityManager = manager
         settingsWindow = SettingsWindowController(manager: manager)
 
+        pendingURLs.forEach(manager.handleURL)
+        pendingURLs = []
+
         let window = createNotchWindow(activityManager: manager)
         self.notchWindow = window
         window.makeKeyAndOrderFront(nil)
@@ -64,10 +67,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Opened by the user (Dock, Finder, Launchpad): show the settings. Started at
-        // login: stay quietly in the notch.
+        // login, or by a macnotch:// link: stay quietly in the notch.
         if !Self.launchedAsLoginItem && !UserDefaults.standard.bool(forKey: "MacNotchQuietLaunch") {
-            showSettings()
+            // A link that launched the app arrives just after this; give it a moment.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self, !self.openedByLink else { return }
+                self.showSettings()
+            }
         }
+    }
+
+    private var openedByLink = false
+    private var pendingURLs: [URL] = []
+
+    /// macnotch:// links: live activities started by other apps, scripts and Shortcuts.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        openedByLink = true
+        // A link that launches MacNotch arrives before the island is set up.
+        guard let activityManager else { pendingURLs += urls; return }
+        for url in urls { activityManager.handleURL(url) }
+        // Opening a link activates MacNotch; hand the focus straight back.
+        if settingsWindow?.isVisible != true { NSApp.hide(nil) }
     }
 
     /// Clicking MacNotch in the Dock (or opening it again) while it's running.
@@ -114,7 +134,10 @@ func createNotchWindow(activityManager: ActivityManager) -> NSWindow {
     // Big enough for the largest state (the music controls panel).
     let panel = MusicView.panelSize(initialWidth: initialPillWidth, initialHeight: initialPillHeight,
                                     outputRows: MusicView.maxOutputRows)
-    let maxPillWidth: CGFloat = max(notchWidth + 160, panel.width + 24)
+    // Wide enough for the widest banner plus the second activity's bubble on its
+    // right (the island stays centred, so both sides grow).
+    let bubbleRoom = notchHeight + 4 + NotchContentView.bubbleGap + 30
+    let maxPillWidth: CGFloat = max(notchWidth + 160, panel.width + 24, notchWidth + 2 * (105 + bubbleRoom) + 8)
     let maxPillHeight: CGFloat = max(notchHeight + 40, panel.height + 12)
 
     let windowWidth = maxPillWidth
