@@ -19,7 +19,7 @@ enum Activity: Equatable {
     case brightness(level: Float)
     /// The island's Siri replacement (state lives in `ActivityManager.assistant`).
     case assistant
-    /// A timer, stopwatch, call, recording or an outside app's activity.
+    /// A timer, the stopwatch or an outside app's activity.
     case live(LiveItem)
     /// Headphones / a display connected, or an AirDrop arrived.
     case device(DeviceEvent)
@@ -54,7 +54,7 @@ enum Activity: Equatable {
 
 /// Drives everything the island shows.
 ///
-/// * **Long-lived** activities (music, timers, calls, recordings, outside apps' live
+/// * **Long-lived** activities (music, timers, the stopwatch, outside apps' live
 ///   activities) can run together. The newest one, or the one you tapped, is the
 ///   **base**; the next one shows as a small bubble on the island's right
 ///   (`companion`) and rides along as the island grows and shrinks.
@@ -87,7 +87,7 @@ final class ActivityManager: ObservableObject {
 
     // Long-lived activities
     private var music: Activity?
-    /// Timers, the stopwatch, calls, recordings and outside apps' activities.
+    /// Timers, the stopwatch and outside apps' activities.
     @Published private(set) var liveItems: [LiveItem] = []
     /// When each long-lived activity started (the newest leads).
     private var arrival: [String: Date] = [:]
@@ -117,7 +117,6 @@ final class ActivityManager: ObservableObject {
     private var baseActivity: Activity? { longLived.first }
     private var transient: Activity?
 
-    private let privacyMonitor = PrivacyMonitor()
     private let deviceMonitor = DeviceMonitor()
     private let airDrop = AirDropWatcher()
     private let clockMonitor = ClockMonitor()
@@ -129,9 +128,6 @@ final class ActivityManager: ObservableObject {
     private var clockExpiryWork: DispatchWorkItem?
     /// Paused timers and stopwatches leave the island after this long.
     private var pausedExpiry: [String: DispatchWorkItem] = [:]
-    private var lastPrivacy = PrivacyMonitor.Snapshot()
-    /// When each app started using the microphone (shown after a couple of seconds).
-    private var micSince: [String: Date] = [:]
     private var liveCleanupTimer: Timer?
     private var liveAlertWork: DispatchWorkItem?
     private var scrollMonitor: Any?
@@ -1079,7 +1075,7 @@ final class ActivityManager: ObservableObject {
         pausedSince = nil
         musicCollapseTimer?.invalidate()
         updateAudioTap()
-        setMusic(nil)   // shrinks back into the notch (or hands over to a timer, call…)
+        setMusic(nil)   // shrinks back into the notch (or hands over to a timer…)
     }
 
     /// Listen to the audio only while music is actually playing.
@@ -1113,7 +1109,6 @@ final class ActivityManager: ObservableObject {
     // MARK: - Live activities
 
     private func setupLiveActivities() {
-        privacyMonitor.onChange = { [weak self] snap in self?.privacyChanged(snap) }
         deviceMonitor.onEvent = { [weak self] event in self?.showDevice(event) }
         deviceMonitor.onBatteries = { [weak self] id, batteries in self?.deviceBatteries(id, batteries) }
         deviceMonitor.start()
@@ -1146,7 +1141,6 @@ final class ActivityManager: ObservableObject {
     }
 
     private func applyLiveSettings() {
-        if settings.showAppSessions { privacyMonitor.start() } else { privacyMonitor.stop() }
         if settings.showAirDrop { airDrop.start() } else { airDrop.stop() }
         if settings.showClock {
             clockMonitor.start()
@@ -1154,9 +1148,6 @@ final class ActivityManager: ObservableObject {
             clockMonitor.stop()
             clockSnapshot = .init()
             syncClock()
-        }
-        if !settings.showAppSessions {
-            for item in liveItems where item.style == .call || item.style == .recording { endLive(item.id) }
         }
         if !settings.allowExternalActivities {
             for item in liveItems where item.external { endLive(item.id) }
@@ -1276,7 +1267,6 @@ final class ActivityManager: ObservableObject {
         case .timer: AssistantBridge.cancelTimer(id: item.id)
         case .stopwatch: _ = AssistantBridge.stopwatch(start: false)
         case .custom: endLive(item.id)
-        case .call, .recording: AppIcons.open(bundleID: item.bundleID, pid: item.pid)
         }
     }
 
@@ -1413,92 +1403,6 @@ final class ActivityManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, wait), execute: work)
     }
 
-    // Microphone & camera
-
-    private static let ignoredMicApps = ["com.apple.siri", "com.apple.SpeechRecognitionCore", "com.apple.corespeech",
-                                         "com.apple.assistant", "com.apple.dictation", "com.apple.CoreSpeech",
-                                         "com.apple.voicetrigger", "com.apple.accessibility"]
-
-    private func privacyChanged(_ snap: PrivacyMonitor.Snapshot) {
-        lastPrivacy = snap
-        let me = getpid()
-        // Leave out the system's always-on speech services ("Hey Siri", Dictation),
-        // which macOS doesn't flag either.
-        let others = snap.micApps.filter { app in
-            app.pid != me && !Self.ignoredMicApps.contains { app.bundleID.hasPrefix($0) }
-        }
-        guard settings.showAppSessions else { return }
-
-        // One activity per app (browser helpers etc. map to their app).
-        var apps: [String: PrivacyMonitor.App] = [:]
-        for app in others {
-            guard let bundle = Self.responsibleBundle(for: app),
-                  !Self.ignoredMicApps.contains(where: { bundle.hasPrefix($0) }) else { continue }
-            apps[bundle] = apps[bundle] ?? app
-        }
-        let now = Date()
-        for item in liveItems where (item.style == .call || item.style == .recording) {
-            let bundle = String(item.id.dropFirst("mic:".count))
-            if apps[bundle] == nil { endLive(item.id) }
-        }
-        micSince = micSince.filter { apps[$0.key] != nil }
-        for (bundle, app) in apps {
-            let id = "mic:" + bundle
-            let isCall = PrivacyMonitor.callApps.contains(bundle)
-            if var item = liveItems.first(where: { $0.id == id }) {
-                let video = isCall && snap.cameraOn
-                if item.video != video {
-                    item.video = video
-                    item.icon = video ? "video.fill" : "phone.fill"
-                    upsertLive(item)
-                }
-                continue
-            }
-            // Only once it's been in use for a couple of seconds (not dictation blips).
-            guard let since = micSince[bundle] else {
-                micSince[bundle] = now
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.1) { [weak self] in
-                    guard let self else { return }
-                    self.privacyChanged(self.lastPrivacy)
-                }
-                continue
-            }
-            guard now.timeIntervalSince(since) >= 2 else { continue }
-            let recorder = ["com.apple.VoiceMemos", "com.apple.QuickTimePlayerX"].contains(bundle)
-            upsertLive(LiveItem(
-                id: id, style: isCall ? .call : .recording,
-                title: AppIcons.name(for: bundle, pid: app.pid),
-                subtitle: isCall ? "Call" : (recorder ? "Recording" : "Using the microphone"),
-                icon: isCall ? (snap.cameraOn ? "video.fill" : "phone.fill") : "waveform",
-                tint: isCall ? .green : Color(red: 1, green: 0.27, blue: 0.23),
-                started: since, bundleID: bundle, pid: app.pid, video: isCall && snap.cameraOn))
-        }
-    }
-
-    /// The app behind a process using the microphone (FaceTime's audio runs in a
-    /// system helper; browsers and Electron apps in helper processes).
-    private static func responsibleBundle(for app: PrivacyMonitor.App) -> String? {
-        var bundle = app.bundleID
-        if bundle.isEmpty {
-            var name = [CChar](repeating: 0, count: 256)
-            proc_name(app.pid, &name, 256)
-            let process = String(cString: name)
-            if process == "avconferenced" { return "com.apple.FaceTime" }
-            guard let running = NSRunningApplication(processIdentifier: app.pid)?.bundleIdentifier else { return nil }
-            bundle = running
-        }
-        if let range = bundle.range(of: ".helper", options: .caseInsensitive) { bundle = String(bundle[..<range.lowerBound]) }
-        if let range = bundle.range(of: ".framework", options: .caseInsensitive) { bundle = String(bundle[..<range.lowerBound]) }
-        return bundle
-    }
-
-    var inputMuted: Bool? { PrivacyMonitor.inputMuted }
-    func toggleInputMute() {
-        guard let muted = PrivacyMonitor.inputMuted else { return }
-        PrivacyMonitor.setInputMuted(!muted)
-        objectWillChange.send()
-    }
-
     // Devices
 
     private func showDevice(_ event: DeviceEvent) {
@@ -1527,6 +1431,7 @@ final class ActivityManager: ObservableObject {
             _ = AssistantBridge.openSettings("displays")
         }
     }
+
 
     // Swipes
 
@@ -1922,11 +1827,11 @@ final class ActivityManager: ObservableObject {
                 if case .live(let item)? = self.currentActivity {
                     if command == "livepause" { self.togglePauseLive(item) } else { self.lapLive(item) }
                 }
-            case "fakecall":
-                self.upsertLive(LiveItem(id: "mic:com.apple.FaceTime", style: .call, title: "FaceTime", subtitle: "Call",
-                                         icon: "phone.fill", tint: .green, started: Date().addingTimeInterval(-75),
-                                         bundleID: "com.apple.FaceTime"))
-            case "endcall": self.endLive("mic:com.apple.FaceTime")
+            case let c where c.hasPrefix("device-plain:"):
+                // Headphones that report no battery: the banner shows "Connected" instead.
+                let name = String(c.dropFirst(13))
+                self.showDevice(DeviceEvent(id: "audio:test", kind: .audio, title: name, subtitle: "Connected",
+                                            icon: DeviceMonitor.icon(forAudioName: name)))
             case let c where c.hasPrefix("device:"):
                 let name = String(c.dropFirst(7))
                 self.showDevice(DeviceEvent(id: "audio:test", kind: .audio, title: name, subtitle: "Connected",

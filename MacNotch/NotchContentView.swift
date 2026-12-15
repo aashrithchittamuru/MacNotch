@@ -742,6 +742,39 @@ struct ArtworkView: View {
     }
 }
 
+/// Circular artwork that turns clockwise while music plays and holds its angle when paused.
+struct SpinningArtwork: View {
+    let image: NSImage?
+    let size: CGFloat
+    let spinning: Bool
+    var secondsPerTurn: Double = 8
+
+    @State private var base: Double = 0      // angle banked from earlier spins
+    @State private var since: Date?          // when the current spin started
+
+    private func angle(at date: Date) -> Double {
+        let live = since.map { date.timeIntervalSince($0) } ?? 0
+        return (base + live * 360 / secondsPerTurn).truncatingRemainder(dividingBy: 360)
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !spinning)) { context in
+            ArtworkView(image: image, size: size)
+                .clipShape(Circle())
+                .rotationEffect(.degrees(angle(at: context.date)))   // positive = clockwise
+        }
+        .onAppear { if spinning { since = Date() } }
+        .onChange(of: spinning) { _, isOn in
+            if isOn {
+                since = Date()
+            } else {
+                base = angle(at: Date())   // freeze where it stopped
+                since = nil
+            }
+        }
+    }
+}
+
 // MARK: - Quality badge (Lossless / Dolby Atmos)
 // Apple's own marks from Music.app, logo only (no wordmark), all at one size:
 // the Lossless wave for Lossless / Hi-Res Lossless, the double-D for Dolby Atmos.
@@ -1147,6 +1180,7 @@ struct CompanionBubble: View {
     let activity: Activity
     let height: CGFloat
     @EnvironmentObject private var manager: ActivityManager
+    @ObservedObject private var settings = AppSettings.shared
     @State private var hovering = false
 
     var body: some View {
@@ -1175,8 +1209,9 @@ struct CompanionBubble: View {
     @ViewBuilder private var content: some View {
         switch activity {
         case .music:
-            ArtworkView(image: manager.artworkImage, size: Self.width(height) * 0.66)
-                .clipShape(Circle())
+            SpinningArtwork(image: manager.artworkImage,
+                            size: Self.width(height) * 0.66,
+                            spinning: settings.spinArtwork && manager.isPlaying)
         case .live(let item):
             MinimalLiveIcon(item: item)
         default:
@@ -1201,17 +1236,10 @@ struct MinimalLiveIcon: View {
                     Image(systemName: item.icon)
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(item.tint)
-                } else if let icon = item.appIcon, item.style == .call || item.style == .recording {
-                    Image(nsImage: icon).resizable().scaledToFit()
-                        .overlay(alignment: .bottomTrailing) {
-                            Circle().fill(item.tint).frame(width: 7, height: 7)
-                                .overlay(Circle().stroke(Color.black, lineWidth: 1.5))
-                        }
                 } else {
                     Image(systemName: item.icon)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(item.tint)
-                        .symbolEffect(.pulse, isActive: item.style == .recording)
                 }
             }
         }
@@ -1265,7 +1293,7 @@ struct LiveActivityView: View {
         case .timer:
             if let paused = item.paused { return paused >= 3600 }
             return (item.ends.map { $0.timeIntervalSince(now) } ?? 0) >= 3600 - 1
-        case .stopwatch, .call, .recording:
+        case .stopwatch:
             return item.clockDate(now).timeIntervalSince(item.started) >= 3600 - 10
         case .custom:
             return false
@@ -1360,12 +1388,6 @@ struct LiveActivityView: View {
     @ViewBuilder private var buttons: some View {
         HStack(spacing: 4) {
             switch item.style {
-            case .call, .recording:
-                if let muted = manager.inputMuted {
-                    ControlButton(systemName: muted ? "mic.slash.fill" : "mic.fill", size: 12,
-                                  color: muted ? .orange : .white) { manager.toggleInputMute() }
-                        .help(muted ? "Unmute the microphone" : "Mute the microphone")
-                }
             case .timer:
                 pauseButton
                 if !fromClock {
@@ -1446,16 +1468,8 @@ struct LiveTrailing: View {
                 } else {
                     countdown
                 }
-            case .stopwatch, .call:
+            case .stopwatch:
                 Text(item.started, style: .timer)
-            case .recording:
-                HStack(spacing: 4) {
-                    if !large {
-                        Circle().fill(item.tint).frame(width: 6, height: 6)
-                            .symbolEffect(.pulse)
-                    }
-                    Text(item.started, style: .timer)
-                }
             case .custom:
                 if let trailing = item.trailing {
                     Text(trailing)
@@ -1539,7 +1553,7 @@ struct DeviceEventView: View {
     var body: some View {
         CustomNotchShape()
             .fill(Color.black)
-            .frame(width: isOut ? initialWidth + 130 : initialWidth,
+            .frame(width: isOut ? initialWidth + 160 : initialWidth,   // wings wide enough for "Connected" to clear the notch
                    height: isOut ? initialHeight + 22 : initialHeight)
             .overlay(alignment: .top) {
                 VStack(spacing: 2) {
@@ -1628,14 +1642,12 @@ struct MarqueeText: View {
                 GeometryReader { geo in
                     if textWidth > geo.size.width + 1 {
                         TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                            let x = offset(at: context.date)
                             HStack(spacing: gap) { label; label }
-                                .offset(x: offset(at: context.date))
+                                .offset(x: x)
                                 .frame(width: geo.size.width, alignment: .leading)
+                                .mask(edgeFade(offset: x))
                         }
-                        .mask(
-                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
-                                                   .init(color: .black, location: 0.94), .init(color: .clear, location: 1)],
-                                           startPoint: .leading, endPoint: .trailing))
                     } else {
                         label.frame(width: geo.size.width, height: geo.size.height, alignment: alignment)
                     }
@@ -1645,6 +1657,16 @@ struct MarqueeText: View {
             .clipped()
             .onChange(of: text) { start = Date() }
             .accessibilityLabel(text)
+    }
+
+    /// Fades the trailing edge always, and the leading edge only while the text is
+    /// moving, so the first words are fully visible while the line rests at its start.
+    private func edgeFade(offset x: CGFloat) -> some View {
+        let travel = textWidth + gap
+        let lead = max(0, min(1, -x / 12, (travel + x) / 12))
+        return LinearGradient(stops: [.init(color: .black.opacity(1 - lead), location: 0), .init(color: .black, location: 0.06),
+                                      .init(color: .black, location: 0.94), .init(color: .clear, location: 1)],
+                              startPoint: .leading, endPoint: .trailing)
     }
 
     private func offset(at date: Date) -> CGFloat {

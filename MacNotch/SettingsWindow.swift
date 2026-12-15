@@ -187,7 +187,6 @@ private struct GeneralPage: View {
                 Toggle("Brightness", isOn: $settings.showBrightness)
                 Toggle("Lock & unlock", isOn: $settings.showLockScreen)
                 Toggle("Voice assistant (hold the mic key)", isOn: $settings.assistantEnabled)
-                Toggle("Calls & recordings", isOn: $settings.showAppSessions)
                 Toggle("Headphones & displays", isOn: $settings.showDevices)
             }
 
@@ -293,6 +292,7 @@ private struct MusicPage: View {
                     }
                 }
                 Toggle("Show the song title when the track changes", isOn: $settings.peekOnTrackChange)
+                Toggle("Spin the artwork in the small bubble while playing", isOn: $settings.spinArtwork)
                 Picker("Hide a paused song after", selection: $settings.hidePausedAfter) {
                     Text("30 seconds").tag(30.0)
                     Text("1 minute").tag(60.0)
@@ -396,9 +396,6 @@ private struct LiveActivitiesPage: View {
                 Toggle("Show a second activity beside the island", isOn: $settings.showSecondActivity)
             } footer: {
                 Text("When two things are going on, say charging while music plays, the newer one fills the island and the other waits in a small circle on its right that moves with it. Click the circle, or swipe sideways on the island with two fingers, to swap them. Swipe up to tuck a banner away, down to open the large view.")
-            }
-            Section("Apps") {
-                Toggle("Calls and recordings", isOn: $settings.showAppSessions)
             }
             Section {
                 Toggle("Timers and the stopwatch from the Clock app", isOn: $settings.showClock)

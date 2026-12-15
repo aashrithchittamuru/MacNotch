@@ -1,13 +1,11 @@
 // LiveActivities.swift
 // Everything that can run in the island for a while next to (or instead of) music:
-// timers and the stopwatch, apps using the microphone (calls and recordings),
-// activities other apps and scripts start through the macnotch:// API, plus the
-// short device banners (headphones, displays, AirDrop).
+// timers and the stopwatch, activities other apps and scripts start through the
+// macnotch:// API, plus the short device banners (headphones, displays, AirDrop).
 
 import AppKit
 import SwiftUI
 import CoreAudio
-import CoreMediaIO
 import os
 
 // MARK: - Models
@@ -15,7 +13,7 @@ import os
 /// A long-running activity. Several can run at once: the newest (or the one you
 /// picked) is the island, the next one rides along as a small bubble on its right.
 struct LiveItem: Equatable, Identifiable {
-    enum Style: String, Equatable { case timer, stopwatch, recording, call, custom }
+    enum Style: String, Equatable { case timer, stopwatch, custom }
 
     let id: String
     var style: Style
@@ -31,12 +29,10 @@ struct LiveItem: Equatable, Identifiable {
     var progress: Double?
     /// Short text for the right-hand side of the compact island ("8 min", "2–1").
     var trailing: String?
-    /// The app opened by a tap (calls, recordings, third-party activities).
+    /// The app opened by a tap (third-party activities).
     var bundleID: String?
     var url: URL?
     var pid: pid_t?
-    /// A call with the camera on.
-    var video = false
     /// Last time an outside app updated it (stale ones are cleaned up).
     var updated = Date()
     /// Started from outside MacNotch (URL scheme / notification).
@@ -107,154 +103,6 @@ enum AppIcons {
         }
         guard let bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-    }
-}
-
-// MARK: - Microphone & camera
-
-/// Polls (once a second, off the main thread) which apps are using the microphone and
-/// whether any camera is on. Reading these needs no permission.
-final class PrivacyMonitor {
-    struct App: Hashable { let pid: pid_t; let bundleID: String }
-    struct Snapshot: Equatable {
-        var micApps: Set<App> = []
-        var cameraOn = false
-    }
-
-    var onChange: ((Snapshot) -> Void)?
-    private let queue = DispatchQueue(label: "MacNotch.privacy", qos: .utility)
-    private var timer: DispatchSourceTimer?
-    private var last = Snapshot()
-
-    func start() {
-        guard timer == nil else { return }
-        let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(200))
-        t.setEventHandler { [weak self] in
-            let snap = Snapshot(micApps: Self.micApps(), cameraOn: Self.cameraOn())
-            DispatchQueue.main.async {
-                guard let self, snap != self.last else { return }
-                self.last = snap
-                self.onChange?(snap)
-            }
-        }
-        t.resume()
-        timer = t
-    }
-
-    func stop() {
-        timer?.cancel()
-        timer = nil
-        if last != Snapshot() {
-            last = Snapshot()
-            onChange?(last)
-        }
-    }
-
-    private nonisolated static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
-                                   mElement: kAudioObjectPropertyElementMain)
-    }
-
-    /// Processes with audio input running (Core Audio process objects, macOS 14+).
-    nonisolated static func micApps() -> Set<App> {
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        var listAddress = address(kAudioHardwarePropertyProcessObjectList)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(system, &listAddress, 0, nil, &size) == noErr, size > 0 else { return [] }
-        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &listAddress, 0, nil, &size, &ids) == noErr else { return [] }
-
-        var apps: Set<App> = []
-        for id in ids {
-            var running: UInt32 = 0
-            var runningSize = UInt32(MemoryLayout<UInt32>.size)
-            var runningAddress = address(kAudioProcessPropertyIsRunningInput)
-            guard AudioObjectGetPropertyData(id, &runningAddress, 0, nil, &runningSize, &running) == noErr,
-                  running != 0 else { continue }
-
-            var pid: pid_t = 0
-            var pidSize = UInt32(MemoryLayout<pid_t>.size)
-            var pidAddress = address(kAudioProcessPropertyPID)
-            AudioObjectGetPropertyData(id, &pidAddress, 0, nil, &pidSize, &pid)
-
-            var bundle: Unmanaged<CFString>?
-            var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-            var bundleAddress = address(kAudioProcessPropertyBundleID)
-            let status = AudioObjectGetPropertyData(id, &bundleAddress, 0, nil, &bundleSize, &bundle)
-            let bundleID = status == noErr ? (bundle?.takeRetainedValue() as String? ?? "") : ""
-            apps.insert(App(pid: pid, bundleID: bundleID))
-        }
-        return apps
-    }
-
-    /// Whether any camera is streaming to any app.
-    nonisolated static func cameraOn() -> Bool {
-        var address = CMIOObjectPropertyAddress(
-            mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
-            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
-            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
-        let system = CMIOObjectID(kCMIOObjectSystemObject)
-        var size: UInt32 = 0
-        guard CMIOObjectGetPropertyDataSize(system, &address, 0, nil, &size) == 0, size > 0 else { return false }
-        var devices = [CMIOObjectID](repeating: 0, count: Int(size) / MemoryLayout<CMIOObjectID>.size)
-        var used: UInt32 = 0
-        guard CMIOObjectGetPropertyData(system, &address, 0, nil, size, &used, &devices) == 0 else { return false }
-
-        for device in devices {
-            var runningAddress = CMIOObjectPropertyAddress(
-                mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
-                mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
-                mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard))
-            var running: UInt32 = 0
-            var runningUsed: UInt32 = 0
-            if CMIOObjectGetPropertyData(device, &runningAddress, 0, nil, UInt32(MemoryLayout<UInt32>.size),
-                                         &runningUsed, &running) == 0, running != 0 {
-                return true
-            }
-        }
-        return false
-    }
-
-    /// Apps whose microphone use means you're on a call.
-    static let callApps: Set<String> = [
-        "com.apple.FaceTime", "us.zoom.xos", "com.microsoft.teams2", "com.microsoft.teams",
-        "com.tinyspeck.slackmacgap", "com.hnc.Discord", "net.whatsapp.WhatsApp", "desktop.WhatsApp",
-        "com.skype.skype", "Cisco-Systems.Spark", "com.cisco.webexmeetingsapp",
-        "ru.keepcoder.Telegram", "com.apple.TelephonyUtilities", "org.whispersystems.signal-desktop",
-    ]
-
-    /// Microphone input mute on the current input device, where the device supports it.
-    static var inputMuted: Bool? {
-        guard let device = defaultInputDevice else { return nil }
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute,
-                                                 mScope: kAudioDevicePropertyScopeInput,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectHasProperty(device, &address) else { return nil }
-        var muted: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muted) == noErr else { return nil }
-        return muted != 0
-    }
-
-    static func setInputMuted(_ muted: Bool) {
-        guard let device = defaultInputDevice else { return }
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute,
-                                                 mScope: kAudioDevicePropertyScopeInput,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        var value: UInt32 = muted ? 1 : 0
-        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
-    }
-
-    private static var defaultInputDevice: AudioDeviceID? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
-                                                 mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        var device = AudioDeviceID(0)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
-              device != 0 else { return nil }
-        return device
     }
 }
 

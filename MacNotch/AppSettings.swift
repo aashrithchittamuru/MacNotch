@@ -41,6 +41,8 @@ final class AppSettings: ObservableObject {
     @Published var spotify: Bool { didSet { store.set(spotify, forKey: Key.spotify) } }
     @Published var peekOnTrackChange: Bool { didSet { store.set(peekOnTrackChange, forKey: Key.peekOnTrackChange) } }
     @Published var liveBars: Bool { didSet { store.set(liveBars, forKey: Key.liveBars) } }
+    /// The round artwork in the small bubble turns while music plays.
+    @Published var spinArtwork: Bool { didSet { store.set(spinArtwork, forKey: Key.spinArtwork) } }
     /// Seconds of hovering before the controls panel opens.
     @Published var hoverDelay: Double { didSet { store.set(hoverDelay, forKey: Key.hoverDelay) } }
     /// Seconds a paused song stays in the island (0 = until the player quits).
@@ -67,9 +69,6 @@ final class AppSettings: ObservableObject {
     @Published var showSecondActivity: Bool { didSet { store.set(showSecondActivity, forKey: Key.showSecondActivity) } }
     /// Timers and the stopwatch from the Clock app (and Siri).
     @Published var showClock: Bool { didSet { store.set(showClock, forKey: Key.showClock) } }
-    /// Calls and recordings: apps using the microphone.
-    @Published var showAppSessions: Bool { didSet { store.set(showAppSessions, forKey: Key.showAppSessions) } }
-    /// Orange (microphone) and green (camera) dots beside the island.
     /// AirPods, Beats, Bluetooth speakers and AirPlay audio connecting.
     @Published var showDevices: Bool { didSet { store.set(showDevices, forKey: Key.showDevices) } }
     /// Monitors, AirPlay / Sidecar displays and mirroring.
@@ -82,13 +81,13 @@ final class AppSettings: ObservableObject {
     private enum Key {
         static let animationSpeed = "animationSpeed", bouncy = "bouncy"
         static let showNowPlaying = "showNowPlaying", appleMusic = "appleMusic", spotify = "spotify"
-        static let peekOnTrackChange = "peekOnTrackChange", liveBars = "liveBars"
+        static let peekOnTrackChange = "peekOnTrackChange", liveBars = "liveBars", spinArtwork = "spinArtwork"
         static let hoverDelay = "hoverDelay", hidePausedAfter = "hidePausedAfter"
         static let showCharging = "showCharging", showFullyCharged = "showFullyCharged"
         static let showLowBattery = "showLowBattery", lowBatteryThreshold = "lowBatteryThreshold"
         static let showVolume = "showVolume", showBrightness = "showBrightness", hudDuration = "hudDuration"
         static let showLockScreen = "showLockScreen", assistantEnabled = "assistantEnabled"
-        static let showSecondActivity = "showSecondActivity", showAppSessions = "showAppSessions"
+        static let showSecondActivity = "showSecondActivity"
         static let showDevices = "showDevices", showDisplays = "showDisplays"
         static let showAirDrop = "showAirDrop", allowExternalActivities = "allowExternalActivities"
         static let showClock = "showClock"
@@ -97,13 +96,13 @@ final class AppSettings: ObservableObject {
     static let defaults: [String: Any] = [
         Key.animationSpeed: AnimationSpeed.normal.rawValue, Key.bouncy: true,
         Key.showNowPlaying: true, Key.appleMusic: true, Key.spotify: true,
-        Key.peekOnTrackChange: true, Key.liveBars: true,
+        Key.peekOnTrackChange: true, Key.liveBars: true, Key.spinArtwork: true,
         Key.hoverDelay: 0.22, Key.hidePausedAfter: 60.0,
         Key.showCharging: true, Key.showFullyCharged: true,
         Key.showLowBattery: true, Key.lowBatteryThreshold: 20,
         Key.showVolume: true, Key.showBrightness: true, Key.hudDuration: 1.6,
         Key.showLockScreen: true, Key.assistantEnabled: true,
-        Key.showSecondActivity: true, Key.showAppSessions: true,
+        Key.showSecondActivity: true,
         Key.showDevices: true, Key.showDisplays: true, Key.showAirDrop: false, Key.allowExternalActivities: true,
         Key.showClock: true,
     ]
@@ -117,6 +116,7 @@ final class AppSettings: ObservableObject {
         spotify = store.bool(forKey: Key.spotify)
         peekOnTrackChange = store.bool(forKey: Key.peekOnTrackChange)
         liveBars = store.bool(forKey: Key.liveBars)
+        spinArtwork = store.bool(forKey: Key.spinArtwork)
         hoverDelay = store.double(forKey: Key.hoverDelay)
         hidePausedAfter = store.double(forKey: Key.hidePausedAfter)
         showCharging = store.bool(forKey: Key.showCharging)
@@ -129,7 +129,6 @@ final class AppSettings: ObservableObject {
         showLockScreen = store.bool(forKey: Key.showLockScreen)
         assistantEnabled = store.bool(forKey: Key.assistantEnabled)
         showSecondActivity = store.bool(forKey: Key.showSecondActivity)
-        showAppSessions = store.bool(forKey: Key.showAppSessions)
         showDevices = store.bool(forKey: Key.showDevices)
         showDisplays = store.bool(forKey: Key.showDisplays)
         showAirDrop = store.bool(forKey: Key.showAirDrop)
@@ -142,13 +141,13 @@ final class AppSettings: ObservableObject {
         let fresh = AppSettings()   // reads the registered defaults
         animationSpeed = fresh.animationSpeed; bouncy = fresh.bouncy
         showNowPlaying = fresh.showNowPlaying; appleMusic = fresh.appleMusic; spotify = fresh.spotify
-        peekOnTrackChange = fresh.peekOnTrackChange; liveBars = fresh.liveBars
+        peekOnTrackChange = fresh.peekOnTrackChange; liveBars = fresh.liveBars; spinArtwork = fresh.spinArtwork
         hoverDelay = fresh.hoverDelay; hidePausedAfter = fresh.hidePausedAfter
         showCharging = fresh.showCharging; showFullyCharged = fresh.showFullyCharged
         showLowBattery = fresh.showLowBattery; lowBatteryThreshold = fresh.lowBatteryThreshold
         showVolume = fresh.showVolume; showBrightness = fresh.showBrightness; hudDuration = fresh.hudDuration
         showLockScreen = fresh.showLockScreen; assistantEnabled = fresh.assistantEnabled
-        showSecondActivity = fresh.showSecondActivity; showAppSessions = fresh.showAppSessions
+        showSecondActivity = fresh.showSecondActivity
         showDevices = fresh.showDevices; showDisplays = fresh.showDisplays
         showAirDrop = fresh.showAirDrop; allowExternalActivities = fresh.allowExternalActivities
         showClock = fresh.showClock

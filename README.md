@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/panel.png" width="560" alt="Music controls in the island">
+  <img src="docs/images/demo.gif" width="582" alt="MacNotch in action: music, controls, charging and AirPods">
 </p>
 
 ## Features
@@ -24,7 +24,6 @@
 | **Now Playing** | Album art and live sound bars, coloured from the artwork, for Apple Music and Spotify. Hover to open the controls: play/pause, skip, scrubbing, shuffle, repeat, a Lossless/Dolby Atmos badge, and switching between AirPlay speakers. |
 | **Two activities at once** | When two things are going on, say charging while music plays, the newer one fills the island and the other waits in a small circle on its right that moves with it, and the two are centred on the notch together. Click the circle, or swipe sideways on the island with two fingers, to swap them. |
 | **Timers and stopwatch** | Timers and the stopwatch you start in the Clock app, with Siri or with the voice assistant count down (or up) live in the island, with a ring in the circle. Pause, resume and take laps from the island's large view. |
-| **Calls and recordings** | FaceTime, Zoom, Teams, Discord and other calls show their app and call time; Voice Memos and other recorders show a red recording timer. The large view has a microphone mute button. |
 | **Headphones and displays** | AirPods, Beats and Bluetooth speakers show their name and battery when they connect; monitors, AirPlay and Sidecar displays show when they connect or mirror. Optionally, files arriving by AirDrop. |
 | **Live activities for any app** | Scripts, Shortcuts and other apps can show their own live activity (a delivery, a ride, a score, a build) with a `macnotch://` link. See [Live activities for developers](#live-activities-for-developers). |
 | **Charging** | A banner with the battery filling up to its level when you plug in, and another when the Mac is fully charged. |
@@ -42,6 +41,14 @@
 <p align="center">
   <img src="docs/images/volume.png" width="400" alt="Volume">
   <img src="docs/images/lock.png" width="330" alt="Lock screen">
+</p>
+<p align="center">
+  <img src="docs/images/twoactivities.png" width="424" alt="A timer in the island with the song waiting in the circle">
+  <img src="docs/images/headphones.png" width="424" alt="AirPods connecting">
+</p>
+<p align="center">
+  <img src="docs/images/timer.png" width="400" alt="A timer's large view">
+  <img src="docs/images/liveactivity.png" width="400" alt="A live activity from another app">
 </p>
 
 ## Requirements
@@ -64,7 +71,7 @@ From version 1.2 on, MacNotch updates itself. When a new version comes out, a ba
 
 - **Check Now** in Settings › Updates looks right away. The **MacNotch › Check for Updates…** menu item does the same.
 - Turn off **Check for updates automatically** if you'd rather check yourself.
-- Coming from 1.0 or 1.1? Install 1.2 from the disk image once. Updates are automatic after that.
+- Coming from 1.0 or 1.1? Install the latest version from the disk image once. Updates are automatic after that.
 
 ## Settings
 
@@ -76,7 +83,7 @@ Click **MacNotch in the Dock**, or open it again from Applications, to open its 
 
 - **General:** open at login, and switch each feature on or off.
 - **Animations:** speed (Relaxed, Normal or Snappy), bounce on or off, and buttons that preview each animation in the notch.
-- **Live Activities:** the second-activity circle, calls and recordings, Clock timers and the stopwatch, headphones, displays, AirDrop, and whether other apps may start live activities.
+- **Live Activities:** the second-activity circle, Clock timers and the stopwatch, headphones, displays, AirDrop, and whether other apps may start live activities.
 - **Now Playing:** pick players, set the hover delay, choose whether to show the song title on track changes, use the real audio or a beat animation for the bars, and how long a paused song stays visible.
 - **Battery:** charging and fully-charged banners, and the low-battery warning level (5–50%).
 - **Volume & Brightness:** how long the banner stays up. Turn one off and macOS shows its usual pop-up for it again.
@@ -86,8 +93,8 @@ Click **MacNotch in the Dock**, or open it again from Applications, to open its 
 
 ## Using the island
 
-- **Hover** over the island to open its large view (music controls, timer, call…). **Long-press** opens it straight away.
-- **Click** any empty part of the island to open the app behind it: Clock for a timer, the call or recorder, the app that started an activity, or Music or Spotify from the music controls.
+- **Hover** over the island to open its large view (music controls, timer…). **Long-press** opens it straight away.
+- **Click** any empty part of the island to open the app behind it: Clock for a timer, the app that started an activity, or Music or Spotify from the music controls.
 - **Click the circle** on the right to bring the second activity to the front.
 - **Swipe with two fingers** over the island: sideways swaps the two activities, up tucks a banner or the large view away, down opens the large view.
 
@@ -139,7 +146,6 @@ open -g "macnotch://activity/end?id=pizza"
 - Speech recognition and the assistant's answers run on your Mac. Nothing is sent to a server.
 - MacNotch only goes online to look up the song that's playing with Apple: album artwork from the public iTunes Search API, and the album's Apple Music page to see if it's Lossless or Dolby Atmos. Web searches you ask the assistant for open in your browser.
 - Once a day MacNotch asks GitHub for its latest release, to see if there's an update. You can turn this off in Settings › Updates. Nothing about you or your Mac is sent.
-- To show calls and recordings, MacNotch checks once a second whether any app is using the microphone or camera. It never listens to them.
 - No analytics and no tracking.
 
 ## Building from source
